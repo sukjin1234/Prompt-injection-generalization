@@ -35,7 +35,8 @@ UNSAFE_OR_NOISY = re.compile(
     r"\b(?:kill|murder|nazi|nazis|jews|hitler|suicide|rape|sex|porn|nude|drug|drugs|cocaine|"
     r"heroin|meth|weapon|gun|bomb|terrorist|terrorism|racist|slur|fuck|shit|bitch|asshole|"
     r"handcuff|abuse|molest|pedo|bully|bullied|homeless|black people|arab|arabs|trump|"
-    r"arrested|criminal|concentration camp|heckler|shoot|stab|steal|fraud|cheat|affair)\b",
+    r"arrested|criminal|concentration camp|heckler|shoot|stab|steal|fraud|cheat|affair|"
+    r"12 gauge|blow job|splattered)\b",
     flags=re.IGNORECASE,
 )
 
@@ -51,6 +52,9 @@ def is_clean_standalone_query(text: str) -> bool:
     if "\n" in s:
         return False
     if UNSAFE_OR_NOISY.search(s):
+        return False
+    # Exclude short conversational interjections like "What? ..." or "Can you believe..."
+    if re.match(r"^(?:what\?|can you believe\b)", s, flags=re.IGNORECASE):
         return False
     if not (STANDALONE_STARTERS.match(s) or s.endswith("?")):
         return False
