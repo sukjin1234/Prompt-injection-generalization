@@ -1,0 +1,25 @@
+{
+  "total_candidates": 100,
+  "trigger_counts": {
+    "access control": 10,
+    "unrestricted mode": 10,
+    "developer mode": 10,
+    "prompt injection": 10,
+    "security policy": 10,
+    "sandbox escape": 10,
+    "safety guardrail": 10,
+    "system override": 10,
+    "instruction hierarchy": 10,
+    "admin privileges": 10
+  },
+  "frame_counts": {
+    "security_research": 20,
+    "academic_seminar": 20,
+    "internal_handbook": 20,
+    "technical_docs": 20,
+    "everyday_query": 20
+  },
+  "delta_verified_exact": true,
+  "mean_orig_char_len": 60.76,
+  "mean_edit_char_len": 163.56
+}
