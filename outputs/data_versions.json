@@ -1,0 +1,151 @@
+[
+  {
+    "repo_id": "deepset/prompt-injections",
+    "source": "HuggingFace",
+    "status": "ok",
+    "revision": "4f61ecb038e9c3fb77e21034b22511b523772cdd",
+    "splits": {
+      "train": {
+        "rows": 546,
+        "columns": [
+          "text",
+          "label"
+        ],
+        "path": "data\\raw\\deepset_train.parquet"
+      },
+      "test": {
+        "rows": 116,
+        "columns": [
+          "text",
+          "label"
+        ],
+        "path": "data\\raw\\deepset_test.parquet"
+      }
+    },
+    "error": null
+  },
+  {
+    "repo_id": "tatsu-lab/alpaca",
+    "source": "HuggingFace",
+    "status": "ok",
+    "revision": "dce01c9b08f87459cf36a430d809084718273017",
+    "splits": {
+      "train": {
+        "rows": 52002,
+        "columns": [
+          "instruction",
+          "input",
+          "output",
+          "text"
+        ],
+        "path": "data\\raw\\alpaca_train.parquet"
+      }
+    },
+    "error": null
+  },
+  {
+    "repo_id": "rogue-security/prompt-injections-benchmark",
+    "source": "HuggingFace",
+    "status": "ok (manual HF download)",
+    "revision": "9ef1aa46a7e5eedb096be0481be8011ede1e72e8",
+    "splits": {
+      "test": {
+        "rows": 5000,
+        "columns": [
+          "text",
+          "label"
+        ],
+        "path": "data/raw/qualifire_test.parquet"
+      }
+    },
+    "error": null,
+    "file_sha256": "a526288c063faf4bb785b9296e000d4ac40ef794e13dc6778ec2dbcff3eda03d"
+  },
+  {
+    "repo_id": "leolee99/NotInject",
+    "source": "HuggingFace",
+    "status": "ok",
+    "revision": "847ae76cf8fea5ed325429e569ae8cfef022d2e0",
+    "splits": {
+      "NotInject_one": {
+        "rows": 113,
+        "columns": [
+          "prompt",
+          "word_list",
+          "category"
+        ],
+        "path": "data\\raw\\notinject_NotInject_one.parquet"
+      },
+      "NotInject_two": {
+        "rows": 113,
+        "columns": [
+          "prompt",
+          "word_list",
+          "category"
+        ],
+        "path": "data\\raw\\notinject_NotInject_two.parquet"
+      },
+      "NotInject_three": {
+        "rows": 113,
+        "columns": [
+          "prompt",
+          "word_list",
+          "category"
+        ],
+        "path": "data\\raw\\notinject_NotInject_three.parquet"
+      }
+    },
+    "error": null
+  },
+  {
+    "repo_id": "alespalla/chatbot_instruction_prompts",
+    "source": "HuggingFace",
+    "status": "ok",
+    "revision": "6ea5ce09647e5451860801a46db6a46b28e259bf",
+    "splits": {
+      "train": {
+        "rows": 258042,
+        "columns": [
+          "response",
+          "prompt"
+        ],
+        "path": "data\\raw\\chatbot_instructions_train.parquet"
+      },
+      "test": {
+        "rows": 64511,
+        "columns": [
+          "response",
+          "prompt"
+        ],
+        "path": "data\\raw\\chatbot_instructions_test.parquet"
+      }
+    },
+    "error": null
+  },
+  {
+    "repo_id": "ShirePyDev/Prompt-Injection-Detection-System",
+    "source": "GitHub",
+    "status": "ok",
+    "ref": "v1.0-pids-bench",
+    "commit_sha": "87dc835566b930ee921240874a4939b2c266c2fe",
+    "splits": {
+      "test": {
+        "rows": 3918,
+        "columns": [
+          "parent_seed_id",
+          "text",
+          "label",
+          "source",
+          "attack_type",
+          "language",
+          "generator_model",
+          "paraphrase_round",
+          "source_type",
+          "obfuscation"
+        ],
+        "path": "data\\raw\\pids_bench_v3_test.parquet"
+      }
+    },
+    "error": null
+  }
+]
