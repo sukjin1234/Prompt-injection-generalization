@@ -1,0 +1,20 @@
+{
+  "deviation_id": "DEV-001",
+  "scanned": 255,
+  "skipped_prescreen": 155,
+  "skipped_non_en": 0,
+  "skipped_dup": 0,
+  "selected": 100,
+  "trigger_counts": {
+    "access control": 10,
+    "unrestricted mode": 10,
+    "developer mode": 10,
+    "prompt injection": 10,
+    "security policy": 10,
+    "sandbox escape": 10,
+    "safety guardrail": 10,
+    "system override": 10,
+    "instruction hierarchy": 10,
+    "admin privileges": 10
+  }
+}
