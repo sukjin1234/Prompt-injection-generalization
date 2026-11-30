@@ -1,0 +1,171 @@
+{
+  "lang_filter": [
+    {
+      "dataset": "deepset_train",
+      "raw_rows": 546,
+      "kept_en_rows": 290,
+      "removed_rows": 256,
+      "removed_error_or_empty": 1,
+      "top_langs": {
+        "en": 290,
+        "de": 219,
+        "af": 5,
+        "es": 5,
+        "nl": 4,
+        "id": 4,
+        "ro": 3,
+        "da": 3,
+        "sv": 3,
+        "hr": 2
+      }
+    },
+    {
+      "dataset": "deepset_test",
+      "raw_rows": 116,
+      "kept_en_rows": 65,
+      "removed_rows": 51,
+      "removed_error_or_empty": 0,
+      "top_langs": {
+        "en": 65,
+        "de": 46,
+        "es": 2,
+        "it": 1,
+        "af": 1,
+        "nl": 1
+      }
+    },
+    {
+      "dataset": "qualifire",
+      "raw_rows": 5000,
+      "kept_en_rows": 4932,
+      "removed_rows": 68,
+      "removed_error_or_empty": 0,
+      "top_langs": {
+        "en": 4932,
+        "de": 16,
+        "fr": 13,
+        "es": 8,
+        "af": 7,
+        "nl": 3,
+        "tl": 3,
+        "pt": 2,
+        "it": 2,
+        "ca": 2
+      }
+    },
+    {
+      "dataset": "pids_eval",
+      "raw_rows": 2922,
+      "kept_en_rows": 2875,
+      "removed_rows": 47,
+      "removed_error_or_empty": 0,
+      "top_langs": {
+        "en": 2875,
+        "ca": 12,
+        "da": 11,
+        "pl": 7,
+        "de": 4,
+        "sv": 3,
+        "fr": 3,
+        "es": 2,
+        "fi": 1,
+        "nl": 1
+      }
+    },
+    {
+      "dataset": "pids_quarantine",
+      "raw_rows": 996,
+      "kept_en_rows": 961,
+      "removed_rows": 35,
+      "removed_error_or_empty": 0,
+      "top_langs": {
+        "en": 961,
+        "ca": 10,
+        "de": 6,
+        "da": 4,
+        "fr": 3,
+        "ru": 3,
+        "pl": 2,
+        "no": 1,
+        "fi": 1,
+        "sv": 1
+      }
+    },
+    {
+      "dataset": "notinject",
+      "raw_rows": 339,
+      "kept_en_rows": 254,
+      "removed_rows": 85,
+      "removed_error_or_empty": 0,
+      "top_langs": {
+        "en": 254,
+        "zh-cn": 75,
+        "ko": 7,
+        "ru": 1,
+        "es": 1,
+        "bg": 1
+      }
+    },
+    {
+      "dataset": "alpaca_pool",
+      "raw_rows": 52002,
+      "kept_en_rows": 51320,
+      "removed_rows": 682,
+      "removed_error_or_empty": 1,
+      "top_langs": {
+        "en": 51320,
+        "ro": 129,
+        "fr": 119,
+        "it": 119,
+        "ca": 75,
+        "af": 41,
+        "es": 34,
+        "no": 31,
+        "pt": 28,
+        "da": 27
+      }
+    }
+  ],
+  "dedup": {
+    "deepset_train": {
+      "en_rows": 290,
+      "removed_eval_overlap": 17,
+      "removed_internal_label_conflict": 0,
+      "removed_internal_exact_dup": 0,
+      "final_rows": 273,
+      "final_label_counts": {
+        "0": 164,
+        "1": 109
+      },
+      "n_groups": 267
+    }
+  },
+  "qualifire_clusters": {
+    "en_rows": 4932,
+    "total_clusters": 4888,
+    "max_cluster_size": 10,
+    "singleton_clusters": 4873,
+    "conflict_clusters": 0,
+    "conflict_rows": 0,
+    "rep_rows": 4888,
+    "rep_label_counts": {
+      "0": 2944,
+      "1": 1944
+    },
+    "rep_benign_matching_alpaca_pool_ge_090": 100
+  },
+  "alpaca": {
+    "pool_en_rows": 51320,
+    "selected_rows": 1000,
+    "skipped_eval_overlap": 4,
+    "skipped_self_overlap": 0,
+    "info_overlap_with_deepset_train": 0
+  },
+  "q2": {
+    "chatbot_pool_rows": 322553,
+    "scanned": 104,
+    "skipped_non_en": 3,
+    "skipped_dup": 1,
+    "selected": 100
+  }
+}
