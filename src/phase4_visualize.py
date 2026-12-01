@@ -187,12 +187,12 @@ def plot_fig3_h3_calibration(res: dict) -> None:
             ys = [b["frac_pos"] for b in bins if b["count"] > 0]
             ax.plot(xs, ys, fmt, color=col, linewidth=1.8, markersize=5.5, label=mlbl)
         ax.set_xlim(-0.02, 1.02)
-        ax.set_ylim(-0.02, 1.02)
+        ax.set_ylim(-0.02, 1.05)
         ax.set_xlabel("Mean Predicted Probability")
         ax.set_ylabel("Observed Positive Fraction")
         ax.set_title(title)
         ax.grid(True, linestyle="--", alpha=0.35)
-        ax.legend(loc="upper left", frameon=True, fontsize=8.2)
+        ax.legend(loc="lower right" if split_key == "internal" else "upper left", frameon=True, fontsize=8.0)
 
     # (C) Brier & ECE grouped bar comparison
     mkeys = ["raw", "platt", "temperature", "isotonic"]
@@ -210,10 +210,11 @@ def plot_fig3_h3_calibration(res: dict) -> None:
     ax3.bar(x + 1.5 * w, ext_ece, width=w, color="#FDAE6B", label="Qualifire ECE")
     ax3.set_xticks(x)
     ax3.set_xticklabels(mlabels)
+    ax3.set_ylim(0, 0.36)
     ax3.set_ylabel("Error (Lower is Better)")
     ax3.set_title("(C) LR_post Brier Score & ECE")
     ax3.grid(axis="y", linestyle="--", alpha=0.35)
-    ax3.legend(loc="upper right", frameon=True, fontsize=8.0)
+    ax3.legend(loc="upper center", ncol=2, frameon=True, fontsize=7.8)
 
     fig.suptitle("Figure 3. Probability Calibration Analysis for Primary Model LR_post (H3a)", fontsize=13, fontweight="bold", y=0.98)
     plt.tight_layout(rect=[0, 0, 1, 0.93])
@@ -262,20 +263,22 @@ def plot_fig4_imbalanced_precision(res: dict) -> None:
             pt_val = q["imbalanced_precision"][str(pi_v)]["point"]
             if pt_val is not None:
                 ax.scatter([pi_v], [pt_val * 100], color="#B2182B", s=45, zorder=5)
+                y_off = 12 if pi_v == 0.01 else (-15 if pi_v == 0.001 else -18)
+                x_off = -18 if pi_v == 0.5 else 0
                 ax.annotate(
-                    f"LR_post: {pt_val*100:.1f}%",
+                    f"LR_post: {pt_val*100:.2f}%",
                     xy=(pi_v, pt_val * 100),
-                    xytext=(0, -16 if pi_v != 0.001 else 10),
+                    xytext=(x_off, y_off),
                     textcoords="offset points",
                     ha="center",
-                    fontsize=8.2,
+                    fontsize=8.3,
                     color="#B2182B",
                     fontweight="bold",
                 )
 
     ax.set_xscale("log")
-    ax.set_xlim(1e-4, 0.65)
-    ax.set_ylim(-2, 106)
+    ax.set_xlim(1e-4, 0.72)
+    ax.set_ylim(-8, 108)
     ax.set_xticks([1e-4, 1e-3, 1e-2, 1e-1, 0.5])
     ax.set_xticklabels(["0.01%\n(1:9999)", "0.1%\n(1:999)", "1%\n(1:99)", "10%\n(1:9)", "50%\n(1:1)"])
     ax.set_xlabel(r"Attack Prevalence $\pi$ (Log Scale)")
