@@ -8,6 +8,7 @@ __pycache__/
 data/raw/
 data/processed/*.parquet
 outputs/models/
+outputs/phase3_predictions/
 
 # OS / Editor
 .DS_Store
