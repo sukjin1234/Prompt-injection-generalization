@@ -210,27 +210,27 @@ Prec(π) = π·TPR / (π·TPR + (1−π)·FPR)
 ## 10. 실행 로드맵
 
 **Phase 1: 데이터**
-- [ ] 다운로드와 버전 기록(`outputs/data_versions.md`), 영어 필터, PIDS 격리군 분리
-- [ ] 중복 제거(§4), Qualifire 대표셋 구성과 군집 통계, Alpaca 1,000건 추출
-- [ ] 교차표(원출처 × 라벨 × `parent_seed_id` 수 × 산출 지표), 실측 건수 확정
-- [ ] 15개 어휘와 Q2 10개 표현의 학습셋 출현 빈도, NotInject와의 단어 중첩
-- [ ] 메타 피처 기술통계(평균, 표준편차, 중앙값, IQR)와 상관 히트맵
-- [ ] **Q2 대조 쌍 구축과 블라인드 검수 완료** (모델 학습 전에 끝낸다)
+- [x] 다운로드와 버전 기록(`outputs/data_versions.md`), 영어 필터, PIDS 격리군 분리
+- [x] 중복 제거(§4), Qualifire 대표셋 구성과 군집 통계, Alpaca 1,000건 추출
+- [x] 교차표(원출처 × 라벨 × `parent_seed_id` 수 × 산출 지표), 실측 건수 확정
+- [x] 15개 어휘와 Q2 10개 표현의 학습셋 출현 빈도, NotInject와의 단어 중첩
+- [x] 메타 피처 기술통계(평균, 표준편차, 중앙값, IQR)와 상관 히트맵
+- [x] **Q2 대조 쌍 구축과 블라인드 검수 완료** (모델 학습 전에 끝낸다)
 
 **Phase 2: 학습**
-- [ ] 60/20/20 분할, 튜닝, 재학습(4개 모델 × 보충 전·후)
-- [ ] 보정기 학습, τ<sub>pre</sub>·τ<sub>post</sub>·τ<sub>post,-1</sub> 고정, 고정된 값을 `outputs/frozen_thresholds.json`에 저장
+- [x] 60/20/20 분할, 튜닝, 재학습(4개 모델 × 보충 전·후)
+- [x] 보정기 학습, τ<sub>pre</sub>·τ<sub>post</sub>·τ<sub>post,-1</sub> 고정, 고정된 값을 `outputs/frozen_thresholds.json`에 저장
 
 **Phase 3: 검증**
-- [ ] H1: ΔAP<sub>π=0.5</sub> CI, 비가중 AP, 보조 모델(Holm), PIDS 출처별 지표
-- [ ] H2: McNemar, Wilcoxon, 보조 모델(Holm), 표현별 결과, NotInject 그룹별 FPR과 추세 검정, 절제 실험
-- [ ] H3: ΔBrier CI, 보정법·모델 비교(Holm, 내부/Qualifire), 운영 기준 판정, 불균형 정밀도 세 가지 값
+- [x] H1: ΔAP<sub>π=0.5</sub> CI, 비가중 AP, 보조 모델(Holm), PIDS 출처별 지표
+- [x] H2: McNemar, Wilcoxon, 보조 모델(Holm), 표현별 결과, NotInject 그룹별 FPR과 추세 검정, 절제 실험
+- [x] H3: ΔBrier CI, 보정법·모델 비교(Holm, 내부/Qualifire), 운영 기준 판정, 불균형 정밀도 세 가지 값
 
 **Phase 4: 시각화**
-1. 보충 전·후 내부 대 외부 AP<sub>π=0.5</sub> 비교와 ΔAP CI(0 기준선 포함)
-2. NotInject 그룹별 FPR 추이, 대조 쌍의 차단율과 점수 이동(표현별)
-3. 신뢰도 곡선(Reliability Diagram)과 Brier·ECE 비교
-4. 공격 비율에 따른 예상 정밀도 곡선(점추정, 하한, 경계값 참고점)
+1. [x] 보충 전·후 내부 대 외부 AP<sub>π=0.5</sub> 비교와 ΔAP CI(0 기준선 포함)
+2. [x] NotInject 그룹별 FPR 추이, 대조 쌍의 차단율과 점수 이동(표현별)
+3. [x] 신뢰도 곡선(Reliability Diagram)과 Brier·ECE 비교
+4. [x] 공격 비율에 따른 예상 정밀도 곡선(점추정, 하한, 경계값 참고점)
 
 **Phase 5: 보고서**
-- [ ] 서론(선행연구: arXiv:2605.26999, NotInject arXiv:2410.22770, PIDS-Bench), 데이터와 방법, 결과, 결론과 제언, 한계, 참고문헌, 데이터 라이선스, AI 활용 내역
+- [x] 서론(선행연구: arXiv:2605.26999, NotInject arXiv:2410.22770, PIDS-Bench), 데이터와 방법, 결과, 결론과 제언, 한계, 참고문헌, 데이터 라이선스, AI 활용 내역
