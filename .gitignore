@@ -4,9 +4,10 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 
-# Raw & large binary data files (reproducible via src/phase1_download.py)
+# Raw & large binary data/model files (reproducible via src/)
 data/raw/
 data/processed/*.parquet
+outputs/models/
 
 # OS / Editor
 .DS_Store
