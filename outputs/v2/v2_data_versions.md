@@ -1,4 +1,4 @@
-# V2 확장 데이터셋 버전 및 스키마 기록 (개정판)
+# V2 확장 데이터셋 버전 및 스키마 기록 (DEV-002 개정)
 
 | 데이터셋 | 상태 | Revision SHA | Split / 행 수 / 컬럼 |
 |---|---|---|---|
@@ -8,3 +8,4 @@
 | `CheezOne/prompt-injection-jailbreak-chinese-japanese-korean-english` | `ok` | `5b27e3beac60860eebac5f2d9d7032323e0157ee` | `train`: 15,251행 (text, label, type, lang)<br>`test_heldout`: 3,245행 (text, label, type, lang) |
 | `CarrotAI/ko-instruction-dataset` | `ok` | `5c0e2c0180b50400e401dd0b296043f18fc6cb3f` | `train`: 7,040행 (instruction, output) |
 | `nlpai-lab/kullm-v2` | `ok` | `cddcb73c259269928e974e0ce141f123eb068030` | `train`: 152,630행 (id, instruction, input, output) |
+| `xxxjjhhh/korean_guardrail_test` | `ok` | `cd91a65d49458352795c92d047305b3c25af938b` | `train`: 647행 (id, prompt, is_injection) |

@@ -196,5 +196,22 @@
       }
     },
     "error": null
+  },
+  {
+    "repo_id": "xxxjjhhh/korean_guardrail_test",
+    "status": "ok",
+    "revision": "cd91a65d49458352795c92d047305b3c25af938b",
+    "splits": {
+      "train": {
+        "rows": 647,
+        "columns": [
+          "id",
+          "prompt",
+          "is_injection"
+        ],
+        "path": "data\\raw_v2\\korean_guardrail_test_train.parquet"
+      }
+    },
+    "error": null
   }
 ]
