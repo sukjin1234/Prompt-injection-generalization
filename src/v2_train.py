@@ -205,7 +205,41 @@ def main() -> None:
 
         for mtype in ["LR", "LinearSVC", "RF", "XGB"]:
             name = f"V2_{mtype}_{mode_name}"
+            ckpt_path = MODEL_V2 / f"{name}.joblib"
             tm = time.time()
+
+            if ckpt_path.exists():
+                artifact = joblib.load(ckpt_path)
+                best_params = artifact["best_params"]
+                platt_p = artifact["platt"]
+                temp_p = artifact["temperature"]
+                tau_en = artifact["tau_en"]
+                tau_ko = artifact["tau_ko"]
+                tau_all = artifact["tau_all"]
+                # Compute quick CV AP record placeholder or reuse stored score if available
+                best_score = float(artifact.get("best_cv_ap_pi05", float("nan")))
+                cv_records = artifact.get("cv_records", [])
+                all_results["models"][name] = {
+                    "is_primary": name == "V2_LR_tfidf",
+                    "model_type": mtype,
+                    "feature_mode": mode_name,
+                    "best_params": best_params,
+                    "best_cv_ap_pi05": best_score,
+                    "n_features": int(X_full_tr.shape[1]),
+                    "train_seconds": 0.0,
+                    "resumed_from_checkpoint": True,
+                    "platt": platt_p,
+                    "temperature": temp_p,
+                    "tau_en": tau_en,
+                    "tau_ko": tau_ko,
+                    "tau_all": tau_all,
+                    "cv_records": cv_records,
+                }
+                frozen_thresholds["thresholds"][name] = {"tau_en": tau_en, "tau_ko": tau_ko, "tau_all": tau_all}
+                frozen_thresholds["calibrators"][name] = {"platt": platt_p, "temperature": temp_p}
+                print(f"[RESUME] {name:18s} loaded from checkpoint ({ckpt_path.name})", flush=True)
+                continue
+
             grid = get_v2_grid(mtype)
             best_score = -1.0
             best_params = None
@@ -244,6 +278,8 @@ def main() -> None:
                 "model_type": mtype,
                 "feature_mode": mode_name,
                 "best_params": best_params,
+                "best_cv_ap_pi05": best_score,
+                "cv_records": cv_records,
                 "pipeline": final_pipe,
                 "model": final_model,
                 "platt": platt_p,
@@ -253,7 +289,7 @@ def main() -> None:
                 "tau_ko": tau_ko,
                 "tau_all": tau_all,
             }
-            joblib.dump(artifact, MODEL_V2 / f"{name}.joblib")
+            joblib.dump(artifact, ckpt_path)
 
             all_results["models"][name] = {
                 "is_primary": name == "V2_LR_tfidf",
