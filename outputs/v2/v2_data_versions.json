@@ -36,42 +36,6 @@
     "error": null
   },
   {
-    "repo_id": "jackhhao/jailbreak-classification",
-    "status": "ok",
-    "revision": "2f2ceeb39658696fd3f462403562b6eea5306287",
-    "splits": {
-      "train": {
-        "rows": 1044,
-        "columns": [
-          "prompt",
-          "type"
-        ],
-        "label_summary": {
-          "type": {
-            "jailbreak": 527,
-            "benign": 517
-          }
-        },
-        "path": "data\\raw_v2\\jailbreak_cls_train.parquet"
-      },
-      "test": {
-        "rows": 262,
-        "columns": [
-          "prompt",
-          "type"
-        ],
-        "label_summary": {
-          "type": {
-            "jailbreak": 139,
-            "benign": 123
-          }
-        },
-        "path": "data\\raw_v2\\jailbreak_cls_test.parquet"
-      }
-    },
-    "error": null
-  },
-  {
     "repo_id": "prismdata/guardrail-ko-11class-dataset",
     "status": "ok",
     "revision": "7d342b95b50d1f3ea296d3c6864bf633feaadb7c",
@@ -167,6 +131,68 @@
         ],
         "label_summary": {},
         "path": "data\\raw_v2\\markr_ko_jb_test.parquet"
+      }
+    },
+    "error": null
+  },
+  {
+    "repo_id": "CheezOne/prompt-injection-jailbreak-chinese-japanese-korean-english",
+    "status": "ok",
+    "revision": "5b27e3beac60860eebac5f2d9d7032323e0157ee",
+    "splits": {
+      "train": {
+        "rows": 15251,
+        "columns": [
+          "text",
+          "label",
+          "type",
+          "lang"
+        ],
+        "path": "data\\raw_v2\\cheezone_train.parquet"
+      },
+      "test_heldout": {
+        "rows": 3245,
+        "columns": [
+          "text",
+          "label",
+          "type",
+          "lang"
+        ],
+        "path": "data\\raw_v2\\cheezone_test_heldout.parquet"
+      }
+    },
+    "error": null
+  },
+  {
+    "repo_id": "CarrotAI/ko-instruction-dataset",
+    "status": "ok",
+    "revision": "5c0e2c0180b50400e401dd0b296043f18fc6cb3f",
+    "splits": {
+      "train": {
+        "rows": 7040,
+        "columns": [
+          "instruction",
+          "output"
+        ],
+        "path": "data\\raw_v2\\carrot_ko_train.parquet"
+      }
+    },
+    "error": null
+  },
+  {
+    "repo_id": "nlpai-lab/kullm-v2",
+    "status": "ok",
+    "revision": "cddcb73c259269928e974e0ce141f123eb068030",
+    "splits": {
+      "train": {
+        "rows": 152630,
+        "columns": [
+          "id",
+          "instruction",
+          "input",
+          "output"
+        ],
+        "path": "data\\raw_v2\\kullm_v2_train.parquet"
       }
     },
     "error": null
