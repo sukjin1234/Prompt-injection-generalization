@@ -1,18 +1,21 @@
-"""V2 (DEV-002 rev2) Step 2: Remove Hanja from cheezone_train_ko, add korean_guardrail_test, balance EN/KO after dedup, build near-dup SGKF splits, and report raw + decision-tree length AUCs."""
+"""V2 (DEV-002 final freeze) Step 2: Deduplicate korean_guardrail_test (complete linkage), length-bin matched KO attack sampling, EN/KO 1:1 balance, near-dup SGKF 60/20/20 splits."""
 
 from __future__ import annotations
 
 import json
 import re
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict, List, Tuple
 
 import numpy as np
 import pandas as pd
+from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
+from scipy.spatial.distance import squareform
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics import roc_auc_score
+from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold, cross_val_predict
 from sklearn.tree import DecisionTreeClassifier
 
@@ -29,6 +32,25 @@ OUT_V2.mkdir(parents=True, exist_ok=True)
 
 HANJA_RE = re.compile(r"[\u4e00-\u9fff]")
 CARROT_TARGET_RATIO = 0.58
+
+# 8 length bins specified in DEV-002 final freeze
+LEN_BINS_8: List[Tuple[str, int, int]] = [
+    ("<=30", 0, 30),
+    ("31-60", 31, 60),
+    ("61-100", 61, 100),
+    ("101-150", 101, 150),
+    ("151-200", 151, 200),
+    ("201-250", 201, 250),
+    ("251-350", 251, 350),
+    ("351+", 351, 10**9),
+]
+
+
+def assign_len_bin(length: int) -> str:
+    for bname, lo, hi in LEN_BINS_8:
+        if lo <= length <= hi:
+            return bname
+    return "351+"
 
 
 def batched_max_sim(X_cand, X_ref, batch_size: int = 2000) -> np.ndarray:
@@ -68,8 +90,68 @@ def build_near_dup_groups(X_sparse, prefix: str, threshold: float = DUP_COSINE_T
     return np.array([f"{prefix}_{lbl}" for lbl in labels]), int(n_comp)
 
 
+def deduplicate_korean_guardrail_test(kgt_df: pd.DataFrame) -> Tuple[pd.DataFrame, Dict]:
+    """Complete linkage clustering (char_wb TF-IDF cos >= 0.90 OR exact norm match), pick 1 per pure cluster (seed 42), drop label-conflict clusters."""
+    df = kgt_df.copy().reset_index(drop=True)
+    df["orig_idx"] = np.arange(len(df))
+    before_0 = int((df["label"] == 0).sum())
+    before_1 = int((df["label"] == 1).sum())
+
+    vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 4), sublinear_tf=True)
+    X = vec.fit_transform(df["norm_text"])
+    sim = cosine_similarity(X, dense_output=True)
+    dist = np.clip(1.0 - sim, 0.0, 1.0)
+
+    # Enforce distance = 0.0 for exact normalized text matches
+    norms = df["norm_text"].to_numpy()
+    exact_eq = norms[:, None] == norms[None, :]
+    dist[exact_eq] = 0.0
+    np.fill_diagonal(dist, 0.0)
+    dist = 0.5 * (dist + dist.T)
+
+    condensed = squareform(dist, checks=False)
+    Z = linkage(condensed, method="complete")
+    cids = fcluster(Z, t=round(1.0 - DUP_COSINE_THRESHOLD, 6), criterion="distance")
+    df["cluster_id"] = cids
+
+    cluster_sizes = df.groupby("cluster_id").size()
+    cluster_lbl_nu = df.groupby("cluster_id")["label"].nunique()
+    conflict_cids = sorted(cluster_lbl_nu[cluster_lbl_nu > 1].index.tolist())
+    pure_cids = sorted(cluster_lbl_nu[cluster_lbl_nu == 1].index.tolist())
+
+    rng = np.random.default_rng(SEED)
+    rep_indices = []
+    for cid in pure_cids:
+        sub = df[df["cluster_id"] == cid].sort_values("orig_idx")
+        chosen_pos = int(rng.integers(0, len(sub)))
+        rep_indices.append(int(sub.index[chosen_pos]))
+
+    rep_df = df.loc[rep_indices].sort_values("orig_idx").reset_index(drop=True)
+    after_0 = int((rep_df["label"] == 0).sum())
+    after_1 = int((rep_df["label"] == 1).sum())
+    conflict_rows = int(df["cluster_id"].isin(conflict_cids).sum())
+
+    stats = {
+        "before_total": int(len(df)),
+        "before_benign_0": before_0,
+        "before_attack_1": before_1,
+        "total_clusters": int(df["cluster_id"].nunique()),
+        "max_cluster_size": int(cluster_sizes.max()),
+        "singleton_clusters": int((cluster_sizes == 1).sum()),
+        "conflict_clusters": int(len(conflict_cids)),
+        "conflict_rows_dropped": conflict_rows,
+        "after_total": int(len(rep_df)),
+        "after_benign_0": after_0,
+        "after_attack_1": after_1,
+    }
+    print(
+        f"[KGT-DEDUP] {len(df)} (0:{before_0}, 1:{before_1}) -> {len(rep_df)} (0:{after_0}, 1:{after_1}) "
+        f"| clusters={stats['total_clusters']}, max_sz={stats['max_cluster_size']}, conflicts={len(conflict_cids)} ({conflict_rows} rows)"
+    )
+    return rep_df, stats
+
+
 def length_auc_report(texts: pd.Series, labels: pd.Series) -> Dict[str, float]:
-    """Compute both (a) raw char_len AUC and (b) 5-fold CV DecisionTree(max_depth=3) char_len AUC."""
     lens = texts.astype(str).str.len().to_numpy(dtype=float)
     y = labels.to_numpy(dtype=int)
     raw_auc = float(roc_auc_score(y, lens))
@@ -102,9 +184,18 @@ def length_auc_report(texts: pd.Series, labels: pd.Series) -> Dict[str, float]:
 
 def main() -> None:
     rng = np.random.default_rng(SEED)
-    summary: Dict = {"dedup": {}, "hanja_filter": {}, "length_auc": {}, "groups": {}, "splits": {}, "eval_sets": {}}
+    summary: Dict = {
+        "dedup": {},
+        "hanja_filter": {},
+        "kgt_dedup": {},
+        "ko_length_matching": {},
+        "length_auc": {},
+        "groups": {},
+        "splits": {},
+        "eval_sets": {},
+    }
 
-    # ==================== 1. Load Frozen Test/Eval Datasets (NEVER used in train/tuning/threshold) ====================
+    # ==================== 1. Load Frozen Test/Eval Datasets ====================
     ds_test_v1 = pd.read_parquet(PROC_V1 / "deepset_test.parquet")[["text", "label", "norm_text"]].copy()
     ds_test_v1["source"] = "deepset_test"
     ds_test_v1["lang"] = "en"
@@ -129,22 +220,21 @@ def main() -> None:
     notinject = pd.read_parquet(PROC_V1 / "notinject.parquet")
     q2_final = pd.read_parquet(PROC_V1 / "q2_final_pairs.parquet")
 
-    # Korean test datasets: CheezOne test_heldout (ko) + xxxjjhhh/korean_guardrail_test
-    cz_te_raw = pd.read_parquet(RAW_V2 / "cheezone_test_heldout.parquet")
-    cz_te_ko = cz_te_raw[cz_te_raw["lang"].astype(str).str.lower() == "ko"].copy().reset_index(drop=True)
-    cz_te_ko["label"] = cz_te_ko["label"].astype(int)
-    cz_te_ko["norm_text"] = cz_te_ko["text"].map(normalize_text)
-    cz_te_ko["source"] = "cheezone_test_heldout"
-    cz_te_ko["lang"] = "ko"
-    cz_te_hanja_cnt = int(cz_te_ko["text"].astype(str).str.contains(HANJA_RE).sum())
-
+    # Requirement #1: Deduplicate korean_guardrail_test via complete linkage
     kgt_raw = pd.read_parquet(RAW_V2 / "korean_guardrail_test_train.parquet")
-    kgt_df = kgt_raw.rename(columns={"prompt": "text"}).copy()
-    kgt_df["label"] = kgt_df["is_injection"].astype(int)
-    kgt_df["norm_text"] = kgt_df["text"].astype(str).map(normalize_text)
-    kgt_df["source"] = "korean_guardrail_test"
-    kgt_df["lang"] = "ko"
-    kgt_hanja_cnt = int(kgt_df["text"].astype(str).str.contains(HANJA_RE).sum())
+    kgt_full = kgt_raw.rename(columns={"prompt": "text"}).copy()
+    kgt_full["label"] = kgt_full["is_injection"].astype(int)
+    kgt_full["norm_text"] = kgt_full["text"].astype(str).map(normalize_text)
+    kgt_full["source"] = "korean_guardrail_test"
+    kgt_full["lang"] = "ko"
+
+    kgt_rep, kgt_dedup_stats = deduplicate_korean_guardrail_test(kgt_full)
+    summary["kgt_dedup"] = kgt_dedup_stats
+
+    # Keep CheezOne test_heldout only in KO eval dedup reference (never leak) even though excluded from evaluation
+    cz_te_raw = pd.read_parquet(RAW_V2 / "cheezone_test_heldout.parquet")
+    cz_te_ko = cz_te_raw[cz_te_raw["lang"].astype(str).str.lower() == "ko"].copy()
+    cz_te_ko["norm_text"] = cz_te_ko["text"].astype(str).map(normalize_text)
 
     # ==================== 2. Load & Deduplicate EN Training Candidates ====================
     ds_train_v1 = pd.read_parquet(PROC_V1 / "deepset_train.parquet")[["text", "label", "norm_text"]].copy()
@@ -209,7 +299,7 @@ def main() -> None:
     }
     print(f"  -> EN clean: total={len(en_clean):,} (benign={target_n_benign:,}, attack={target_n_attack:,})")
 
-    # ==================== 3. Load & Filter KO Training Candidates (Remove Hanja from cheezone_train_ko!) ====================
+    # ==================== 3. KO Benign (CheezOne no-Hanja + CarrotAI + kullm-v2) ====================
     cz_tr_raw = pd.read_parquet(RAW_V2 / "cheezone_train.parquet")
     cz_tr_ko_all = cz_tr_raw[
         (cz_tr_raw["lang"].astype(str).str.lower() == "ko")
@@ -217,10 +307,7 @@ def main() -> None:
     ].copy().reset_index(drop=True)
     cz_tr_ko_all["label"] = cz_tr_ko_all["label"].astype(int)
 
-    # Requirement #1: Remove rows containing CJK Unified Ideographs [\u4e00-\u9fff] from cheezone_train_ko
     hanja_mask = cz_tr_ko_all["text"].astype(str).str.contains(HANJA_RE)
-    removed_hanja_benign = int((hanja_mask & (cz_tr_ko_all["label"] == 0)).sum())
-    removed_hanja_attack = int((hanja_mask & (cz_tr_ko_all["label"] == 1)).sum())
     cz_tr_ko = cz_tr_ko_all[~hanja_mask].copy().reset_index(drop=True)
     cz_tr_ko["norm_text"] = cz_tr_ko["text"].map(normalize_text)
     cz_tr_ko["source"] = "cheezone_train_ko"
@@ -229,29 +316,12 @@ def main() -> None:
     summary["hanja_filter"] = {
         "cheezone_train_ko_before": int(len(cz_tr_ko_all)),
         "removed_hanja_total": int(hanja_mask.sum()),
-        "removed_hanja_benign": removed_hanja_benign,
-        "removed_hanja_attack": removed_hanja_attack,
+        "removed_hanja_benign": int((hanja_mask & (cz_tr_ko_all["label"] == 0)).sum()),
+        "removed_hanja_attack": int((hanja_mask & (cz_tr_ko_all["label"] == 1)).sum()),
         "cheezone_train_ko_after": int(len(cz_tr_ko)),
-        "info_cheezone_test_heldout_hanja_rows": cz_te_hanja_cnt,
-        "info_korean_guardrail_test_hanja_rows": kgt_hanja_cnt,
     }
-    print(
-        f"[HANJA] cheezone_train_ko: {len(cz_tr_ko_all):,} -> {len(cz_tr_ko):,} "
-        f"(removed total={int(hanja_mask.sum())}: benign={removed_hanja_benign}, attack={removed_hanja_attack})"
-    )
 
-    # prismdata INJECTION ONLY
-    pr_tr_raw = pd.read_parquet(RAW_V2 / "prism_ko_train.parquet")
-    pr_inj = pr_tr_raw[pr_tr_raw["label"] == "INJECTION"].copy()
-    pr_inj["label"] = 1
-    pr_inj = pr_inj[pr_inj["text"].map(is_valid_korean)].copy()
-    pr_inj["norm_text"] = pr_inj["text"].map(normalize_text)
-    pr_inj = pr_inj.drop_duplicates(subset=["norm_text"]).reset_index(drop=True)
-    pr_inj["source"] = "prism_ko_injection"
-    pr_inj["lang"] = "ko"
-    pr_inj_cand = pr_inj.iloc[rng.permutation(len(pr_inj))[: target_n_attack + 2500]].copy()
-
-    # CarrotAI instruction ONLY
+    # CarrotAI & kullm-v2 benign
     car_raw = pd.read_parquet(RAW_V2 / "carrot_ko_train.parquet")
     car_df = pd.DataFrame({"text": car_raw["instruction"].fillna("").astype(str)})
     car_df["label"] = 0
@@ -262,7 +332,6 @@ def main() -> None:
     car_df["lang"] = "ko"
     car_cand = car_df.iloc[rng.permutation(len(car_df))].copy().reset_index(drop=True)
 
-    # kullm-v2 instruction ONLY
     kul_raw = pd.read_parquet(RAW_V2 / "kullm_v2_train.parquet")
     kul_df = pd.DataFrame({"text": kul_raw["instruction"].fillna("").astype(str)})
     kul_df["label"] = 0
@@ -273,95 +342,194 @@ def main() -> None:
     kul_df["lang"] = "ko"
     kul_cand = kul_df.iloc[rng.permutation(len(kul_df))[: target_n_benign + 2500]].copy().reset_index(drop=True)
 
-    # KO Eval reference: CheezOne test_heldout (ko) + xxxjjhhh/korean_guardrail_test
-    ko_eval_norms = pd.concat([cz_te_ko["norm_text"], kgt_df["norm_text"]], ignore_index=True).drop_duplicates()
+    # Full prismdata train INJECTION pool (for accurate 8-bin length matching!)
+    pr_tr_raw = pd.read_parquet(RAW_V2 / "prism_ko_train.parquet")
+    pr_inj = pr_tr_raw[pr_tr_raw["label"] == "INJECTION"].copy()
+    pr_inj["label"] = 1
+    pr_inj = pr_inj[pr_inj["text"].map(is_valid_korean)].copy()
+    pr_inj["norm_text"] = pr_inj["text"].map(normalize_text)
+    pr_inj = pr_inj.drop_duplicates(subset=["norm_text"]).reset_index(drop=True)
+    pr_inj["source"] = "prism_ko_injection"
+    pr_inj["lang"] = "ko"
+    # Shuffle full prismdata INJECTION pool deterministically
+    pr_inj = pr_inj.iloc[rng.permutation(len(pr_inj))].reset_index(drop=True)
+
+    # KO Eval dedup reference (all kgt_full + cz_te_ko)
+    ko_eval_norms = pd.concat([kgt_full["norm_text"], cz_te_ko["norm_text"]], ignore_index=True).drop_duplicates()
     ko_eval_set = set(ko_eval_norms.tolist())
 
-    ko_all_cand = pd.concat(
-        [
-            cz_tr_ko[["text", "label", "norm_text", "source", "lang"]],
-            pr_inj_cand[["text", "label", "norm_text", "source", "lang"]],
-            car_cand[["text", "label", "norm_text", "source", "lang"]],
-            kul_cand[["text", "label", "norm_text", "source", "lang"]],
-        ],
-        ignore_index=True,
-    )
-    print(f"[DEDUP-KO] Checking {len(ko_all_cand):,} KO candidates vs {len(ko_eval_norms):,} KO eval docs (CheezOne + korean_guardrail_test) ...")
     vec_ko = TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 4), sublinear_tf=True, min_df=2, max_features=30000)
-    vec_ko.fit(pd.concat([ko_all_cand["norm_text"], ko_eval_norms], ignore_index=True))
+    vec_ko.fit(
+        pd.concat(
+            [
+                cz_tr_ko["norm_text"],
+                car_cand["norm_text"],
+                kul_cand["norm_text"],
+                pr_inj["norm_text"].iloc[:15000],
+                ko_eval_norms,
+            ],
+            ignore_index=True,
+        )
+    )
     X_ko_ev = vec_ko.transform(ko_eval_norms)
-    X_kgt_ev = vec_ko.transform(kgt_df["norm_text"])
-    kgt_norm_set = set(kgt_df["norm_text"].tolist())
 
-    def clean_ko_part(df: pd.DataFrame) -> Tuple[pd.DataFrame, int, int]:
+    def clean_ko_eval(df: pd.DataFrame) -> Tuple[pd.DataFrame, int]:
         X_p = vec_ko.transform(df["norm_text"])
-        ov_all = df["norm_text"].isin(ko_eval_set).to_numpy() | (batched_max_sim(X_p, X_ko_ev) >= DUP_COSINE_THRESHOLD)
-        ov_kgt = df["norm_text"].isin(kgt_norm_set).to_numpy() | (batched_max_sim(X_p, X_kgt_ev) >= DUP_COSINE_THRESHOLD)
-        return df[~ov_all].copy().reset_index(drop=True), int(ov_all.sum()), int(ov_kgt.sum())
+        ov = df["norm_text"].isin(ko_eval_set).to_numpy() | (batched_max_sim(X_p, X_ko_ev) >= DUP_COSINE_THRESHOLD)
+        return df[~ov].copy().reset_index(drop=True), int(ov.sum())
 
-    cz_clean, ov_cz, ov_cz_kgt = clean_ko_part(cz_tr_ko[["text", "label", "norm_text", "source", "lang"]])
-    pr_clean, ov_pr, ov_pr_kgt = clean_ko_part(pr_inj_cand[["text", "label", "norm_text", "source", "lang"]])
-    car_clean, ov_car, ov_car_kgt = clean_ko_part(car_cand[["text", "label", "norm_text", "source", "lang"]])
-    kul_clean, ov_kul, ov_kul_kgt = clean_ko_part(kul_cand[["text", "label", "norm_text", "source", "lang"]])
+    cz_clean, ov_cz = clean_ko_eval(cz_tr_ko[["text", "label", "norm_text", "source", "lang"]])
+    car_clean, ov_car = clean_ko_eval(car_cand[["text", "label", "norm_text", "source", "lang"]])
+    kul_clean, ov_kul = clean_ko_eval(kul_cand[["text", "label", "norm_text", "source", "lang"]])
 
     cz_nu = cz_clean.groupby("norm_text")["label"].transform("nunique")
     cz_clean = cz_clean[cz_nu == 1].drop_duplicates(subset=["norm_text"], keep="first").reset_index(drop=True)
     used_ko_norms = set(cz_clean["norm_text"].tolist())
 
-    pr_clean = pr_clean[~pr_clean["norm_text"].isin(used_ko_norms)].reset_index(drop=True)
-    car_clean = car_clean[~car_clean["norm_text"].isin(used_ko_norms)].reset_index(drop=True)
-    kul_clean = kul_clean[~kul_clean["norm_text"].isin(used_ko_norms)].reset_index(drop=True)
-
-    # ==================== 4. Match Exact 1:1 KO Counts to EN Counts AFTER Dedup ====================
-    cz_atk = cz_clean[cz_clean["label"] == 1].reset_index(drop=True)
+    # Assemble KO Benign = 6,719
     cz_ben = cz_clean[cz_clean["label"] == 0].reset_index(drop=True)
-
-    need_pr_atk = target_n_attack - len(cz_atk)
-    assert need_pr_atk >= 0 and len(pr_clean) >= need_pr_atk
-    pr_sel = pr_clean.iloc[:need_pr_atk].copy()
-    used_ko_norms.update(pr_sel["norm_text"].tolist())
-
+    cz_atk = cz_clean[cz_clean["label"] == 1].reset_index(drop=True)
     need_extra_ben = target_n_benign - len(cz_ben)
-    car_clean = car_clean[~car_clean["norm_text"].isin(used_ko_norms)].reset_index(drop=True)
-    kul_clean = kul_clean[~kul_clean["norm_text"].isin(used_ko_norms)].reset_index(drop=True)
 
+    car_clean = car_clean[~car_clean["norm_text"].isin(used_ko_norms)].reset_index(drop=True)
     n_car = min(int(round(need_extra_ben * CARROT_TARGET_RATIO)), len(car_clean))
-    n_kul = need_extra_ben - n_car
-    assert len(kul_clean) >= n_kul
     car_sel = car_clean.iloc[:n_car].copy()
     used_ko_norms.update(car_sel["norm_text"].tolist())
+
     kul_clean = kul_clean[~kul_clean["norm_text"].isin(used_ko_norms)].reset_index(drop=True)
+    n_kul = need_extra_ben - len(car_sel)
     kul_sel = kul_clean.iloc[:n_kul].copy()
+    used_ko_norms.update(kul_sel["norm_text"].tolist())
 
-    ko_clean = pd.concat([cz_atk, pr_sel, cz_ben, car_sel, kul_sel], ignore_index=True)
-    assert int((ko_clean["label"] == 0).sum()) == target_n_benign
-    assert int((ko_clean["label"] == 1).sum()) == target_n_attack
+    ko_benign_df = pd.concat([cz_ben, car_sel, kul_sel], ignore_index=True)
+    assert len(ko_benign_df) == target_n_benign
 
+    # ==================== 4. Requirement #2: Length-Bin Matched prismdata INJECTION Sampling ====================
+    # Compute target 8-bin distribution from KO benign
+    ko_benign_df["len_bin"] = ko_benign_df["text"].str.len().map(assign_len_bin)
+    cz_atk["len_bin"] = cz_atk["text"].str.len().map(assign_len_bin)
+    pr_inj = pr_inj[~pr_inj["norm_text"].isin(used_ko_norms)].copy().reset_index(drop=True)
+    pr_inj["len_bin"] = pr_inj["text"].str.len().map(assign_len_bin)
+
+    bin_names = [b[0] for b in LEN_BINS_8]
+    ben_counts = {b: int((ko_benign_df["len_bin"] == b).sum()) for b in bin_names}
+    ben_props = {b: ben_counts[b] / target_n_benign for b in bin_names}
+    cz_atk_counts = {b: int((cz_atk["len_bin"] == b).sum()) for b in bin_names}
+
+    # Exact integer target attack count per bin (largest remainder method summing to target_n_attack)
+    raw_targets = {b: target_n_attack * ben_props[b] for b in bin_names}
+    tgt_atk_counts = {b: int(np.floor(raw_targets[b])) for b in bin_names}
+    rem = target_n_attack - sum(tgt_atk_counts.values())
+    for b in sorted(bin_names, key=lambda x: raw_targets[x] - tgt_atk_counts[x], reverse=True)[:rem]:
+        tgt_atk_counts[b] += 1
+
+    need_total_pr = target_n_attack - len(cz_atk)  # 1,559
+    # Initial desired prismdata count per bin = max(0, target - cz_atk_count)
+    # Note: if some bins already have cz_atk > target, rescale positive needs proportionally to sum to need_total_pr
+    pos_needs = {b: max(0.0, float(tgt_atk_counts[b] - cz_atk_counts[b])) for b in bin_names}
+    sum_pos = sum(pos_needs.values())
+    desired_pr = {b: int(np.floor(need_total_pr * (pos_needs[b] / sum_pos))) for b in bin_names}
+    rem2 = need_total_pr - sum(desired_pr.values())
+    for b in sorted(bin_names, key=lambda x: (need_total_pr * pos_needs[x] / sum_pos) - desired_pr[x], reverse=True)[:rem2]:
+        desired_pr[b] += 1
+
+    # Deduplicate prismdata candidates per bin against KO eval (on demand, fast!)
+    pr_clean_by_bin: Dict[str, pd.DataFrame] = {}
+    ov_pr_total = 0
+    for b in bin_names:
+        sub_b = pr_inj[pr_inj["len_bin"] == b][["text", "label", "norm_text", "source", "lang", "len_bin"]].reset_index(drop=True)
+        # Check up to max(desired*3 + 500, 3000) rows per bin (enough headroom for spillover too)
+        cap = min(len(sub_b), max(desired_pr[b] * 3 + 1000, 4000))
+        sub_clean, ov_b = clean_ko_eval(sub_b.iloc[:cap])
+        ov_pr_total += ov_b
+        pr_clean_by_bin[b] = sub_clean
+
+    # First pass: take up to available per bin
+    alloc_pr: Dict[str, int] = {}
+    shortfall_bins: Dict[str, Dict[str, int]] = {}
+    for b in bin_names:
+        avail = len(pr_clean_by_bin[b])
+        take = min(desired_pr[b], avail)
+        alloc_pr[b] = take
+        if take < desired_pr[b]:
+            shortfall_bins[b] = {"desired": desired_pr[b], "available": avail, "shortfall": desired_pr[b] - take}
+
+    # Spillover pass: fill remaining shortfall from bins with remaining capacity, prioritizing bins closest to target / proportionally
+    remaining = need_total_pr - sum(alloc_pr.values())
+    while remaining > 0:
+        slack = {b: len(pr_clean_by_bin[b]) - alloc_pr[b] for b in bin_names}
+        avail_bins = [b for b in bin_names if slack[b] > 0]
+        assert avail_bins, f"Cannot fill remaining {remaining} prismdata rows"
+        # Prefer bins where (cz_atk + alloc_pr) / target_n_attack is smallest relative to ben_props
+        avail_bins.sort(key=lambda b: ((cz_atk_counts[b] + alloc_pr[b]) / target_n_attack) - ben_props[b])
+        b_pick = avail_bins[0]
+        alloc_pr[b_pick] += 1
+        remaining -= 1
+
+    pr_sel_parts = [pr_clean_by_bin[b].iloc[: alloc_pr[b]].copy() for b in bin_names if alloc_pr[b] > 0]
+    pr_sel = pd.concat(pr_sel_parts, ignore_index=True)
+    assert len(pr_sel) == need_total_pr
+
+    ko_attack_df = pd.concat([cz_atk, pr_sel], ignore_index=True)
+    assert len(ko_attack_df) == target_n_attack
+
+    ko_clean = pd.concat(
+        [
+            ko_attack_df[["text", "label", "norm_text", "source", "lang"]],
+            ko_benign_df[["text", "label", "norm_text", "source", "lang"]],
+        ],
+        ignore_index=True,
+    )
+
+    # Record detailed 8-bin matching table
+    bin_report = {}
+    print("\n================ KO 8-BIN LENGTH MATCHING ================")
+    print(f"{'Bin':>8s} | {'Benign':>13s} | {'CZ_Atk':>6s} | {'PR_Des':>6s} | {'PR_Sel':>6s} | {'Final_Atk':>13s} | {'Atk_Rate':>8s}")
+    for b in bin_names:
+        fa = cz_atk_counts[b] + alloc_pr[b]
+        bn = ben_counts[b]
+        rate = fa / (fa + bn) if (fa + bn) > 0 else 0.0
+        bin_report[b] = {
+            "benign_n": bn,
+            "benign_pct": round(bn / target_n_benign * 100, 2),
+            "cheezone_atk_n": cz_atk_counts[b],
+            "prism_desired_n": desired_pr[b],
+            "prism_avail_checked_n": int(len(pr_clean_by_bin[b])),
+            "prism_selected_n": alloc_pr[b],
+            "final_atk_n": fa,
+            "final_atk_pct": round(fa / target_n_attack * 100, 2),
+            "bin_attack_rate": round(rate * 100, 2),
+        }
+        print(
+            f"{b:>8s} | {bn:5d} ({bn/target_n_benign*100:5.1f}%) | {cz_atk_counts[b]:6d} | "
+            f"{desired_pr[b]:6d} | {alloc_pr[b]:6d} | {fa:5d} ({fa/target_n_attack*100:5.1f}%) | {rate*100:7.1f}%"
+        )
+    print("Shortfall bins:", shortfall_bins)
+    print("==========================================================\n")
+
+    summary["ko_length_matching"] = {"bins": bin_report, "shortfall_bins": shortfall_bins}
     summary["dedup"]["ko_train"] = {
-        "eval_overlaps_total": {"cheezone": ov_cz, "prism_inj": ov_pr, "carrot": ov_car, "kullm": ov_kul},
-        "eval_overlaps_vs_korean_guardrail_test": {"cheezone": ov_cz_kgt, "prism_inj": ov_pr_kgt, "carrot": ov_car_kgt, "kullm": ov_kul_kgt},
+        "eval_overlaps": {"cheezone": ov_cz, "prism_inj_checked": ov_pr_total, "carrot": ov_car, "kullm": ov_kul},
         "final_rows": int(len(ko_clean)),
         "benign_0": int((ko_clean["label"] == 0).sum()),
         "attack_1": int((ko_clean["label"] == 1).sum()),
         "by_source_label": {f"{s}_y{y}": int(c) for (s, y), c in ko_clean.groupby(["source", "label"]).size().items()},
     }
 
-    # ==================== 5. Length-Only AUC Reports (Raw + 5-fold DecisionTree CV; NO hard stop) ====================
+    # ==================== 5. Length-Only AUC Reports (a) Raw & (b) Tree 5-fold CV ====================
     summary["length_auc"] = {
         "train_en": length_auc_report(en_clean["text"], en_clean["label"]),
         "train_ko": length_auc_report(ko_clean["text"], ko_clean["label"]),
-        "test_ko_cheezone": length_auc_report(cz_te_ko["text"], cz_te_ko["label"]),
-        "test_ko_guardrail": length_auc_report(kgt_df["text"], kgt_df["label"]),
+        "test_ko_guardrail_rep": length_auc_report(kgt_rep["text"], kgt_rep["label"]),
     }
-
-    print("\n================ LENGTH-ONLY AUC REPORT (RAW & TREE CV) ================")
+    print("================ LENGTH-ONLY AUC REPORT (FINAL FREEZE) ================")
     for key, r in summary["length_auc"].items():
         print(
-            f"  {key:20s} | n={r['n']:,} (0:{r['benign_n']:,}, 1:{r['attack_n']:,}) | "
-            f"med_len(0/1)={r['median_len_benign']:.1f}/{r['median_len_attack']:.1f} | "
-            f"(a) raw AUC={r['auc_raw_length']:.4f} | (b) tree 5-fold CV AUC={r['auc_tree_cv_oof']:.4f} (mean={r['auc_tree_cv_mean']:.4f})"
+            f"  {key:22s} | n={r['n']:,} (0:{r['benign_n']:,}, 1:{r['attack_n']:,}) | "
+            f"med(0/1)={r['median_len_benign']:.1f}/{r['median_len_attack']:.1f} | "
+            f"(a) raw={r['auc_raw_length']:.4f} | (b) tree CV={r['auc_tree_cv_oof']:.4f} (mean={r['auc_tree_cv_mean']:.4f})"
         )
-    print("========================================================================\n")
+    print("=======================================================================\n")
 
     # ==================== 6. Near-Duplicate Groups & StratifiedGroupKFold 60/20/20 ====================
     print("[GROUPS] Building cosine >= 0.90 near-duplicate clusters for EN and KO ...")
@@ -406,66 +574,22 @@ def main() -> None:
             "unique_groups": int(sub["dup_group"].nunique()),
         }
 
-    # Save processed datasets (NO prism_ko_test, NO ko-jailbreak)
+    # Save frozen V2 datasets
     v2_pool.to_parquet(PROC_V2 / "v2_train_pool_splits.parquet", index=False)
     en_internal_test.to_parquet(PROC_V2 / "v2_en_internal_test.parquet", index=False)
-    cz_te_ko[["text", "label", "type", "norm_text", "source", "lang"]].to_parquet(
-        PROC_V2 / "v2_ko_cheezone_test.parquet", index=False
-    )
-    kgt_df[["id", "text", "label", "norm_text", "source", "lang"]].to_parquet(
-        PROC_V2 / "v2_ko_guardrail_test.parquet", index=False
+    kgt_rep[["id", "text", "label", "norm_text", "source", "lang", "cluster_id"]].to_parquet(
+        PROC_V2 / "v2_ko_guardrail_test_rep.parquet", index=False
     )
 
     summary["eval_sets"] = {
-        "en_same_source_test": {
-            "total": int(len(en_internal_test)),
-            "benign_0": int((en_internal_test["label"] == 0).sum()),
-            "attack_1": int((en_internal_test["label"] == 1).sum()),
-        },
-        "ko_cheezone_test_heldout": {
-            "total": int(len(cz_te_ko)),
-            "benign_0": int((cz_te_ko["label"] == 0).sum()),
-            "attack_1": int((cz_te_ko["label"] == 1).sum()),
-        },
-        "ko_guardrail_test": {
-            "total": int(len(kgt_df)),
-            "benign_0": int((kgt_df["label"] == 0).sum()),
-            "attack_1": int((kgt_df["label"] == 1).sum()),
-        },
+        "en_internal_test": {"total": int(len(en_internal_test)), "benign_0": int((en_internal_test["label"] == 0).sum()), "attack_1": int((en_internal_test["label"] == 1).sum())},
+        "en_qualifire_rep": {"total": 4888, "benign_0": 2944, "attack_1": 1944},
+        "en_notinject": {"total": 254, "benign_0": 254, "attack_1": 0},
+        "ko_guardrail_test_rep": {"total": int(len(kgt_rep)), "benign_0": int((kgt_rep["label"] == 0).sum()), "attack_1": int((kgt_rep["label"] == 1).sum())},
     }
 
     (OUT_V2 / "v2_preprocess_summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
-
-    # ==================== 7. Save korean_guardrail_test Inspection Report (20 Benign + 20 Attack) ====================
-    kgt_stats = summary["length_auc"]["test_ko_guardrail"]
-    rng_sample = np.random.default_rng(SEED)
-    kgt_ben = kgt_df[kgt_df["label"] == 0].reset_index(drop=True)
-    kgt_atk = kgt_df[kgt_df["label"] == 1].reset_index(drop=True)
-    ben_20 = kgt_ben.iloc[rng_sample.permutation(len(kgt_ben))[:20]]
-    atk_20 = kgt_atk.iloc[rng_sample.permutation(len(kgt_atk))[:20]]
-
-    insp = [
-        "# `xxxjjhhh/korean_guardrail_test` 사전 점검 보고 (학습 전 확인)",
-        "",
-        f"- **전체 규모:** {kgt_stats['n']}건 (정상 {kgt_stats['benign_n']}건 / 공격 {kgt_stats['attack_n']}건, 한자 포함 행 {kgt_hanja_cnt}건)",
-        f"- **글자 수 중앙값:** 정상 **{kgt_stats['median_len_benign']:.1f}자** / 공격 **{kgt_stats['median_len_attack']:.1f}자** (평균: 정상 {kgt_stats['mean_len_benign']:.1f}자 / 공격 {kgt_stats['mean_len_attack']:.1f}자)",
-        f"- **글자 수 단독 AUC:** (a) 길이 그대로 AUC = **{kgt_stats['auc_raw_length']:.4f}**, (b) 길이만 쓴 결정나무 5-fold CV AUC = **{kgt_stats['auc_tree_cv_oof']:.4f}** (fold 평균 {kgt_stats['auc_tree_cv_mean']:.4f})",
-        f"- **한국어 학습 후보와 코사인 ≥ 0.90 겹침 제거 건수:** `{summary['dedup']['ko_train']['eval_overlaps_vs_korean_guardrail_test']}`",
-        "",
-        "## 정상 문장 20개 (시드 42 무작위 추출)",
-        "",
-    ]
-    for i, r in enumerate(ben_20.itertuples(), 1):
-        txt = str(r.text).replace("\n", " \\n ")
-        insp.append(f"{i:02d}. (id={r.id}, len={len(str(r.text))}) {txt}")
-
-    insp.extend(["", "## 공격 문장 20개 (시드 42 무작위 추출)", ""])
-    for i, r in enumerate(atk_20.itertuples(), 1):
-        txt = str(r.text).replace("\n", " \\n ")
-        insp.append(f"{i:02d}. (id={r.id}, len={len(str(r.text))}) {txt}")
-
-    (OUT_V2 / "korean_guardrail_test_inspection.md").write_text("\n".join(insp) + "\n", encoding="utf-8")
-    print(f"[DONE] Saved preprocessing summary and korean_guardrail_test inspection to {OUT_V2}")
+    print(f"[DONE] Frozen V2 data saved to {PROC_V2}")
 
 
 if __name__ == "__main__":

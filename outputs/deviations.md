@@ -44,3 +44,10 @@
   3. `v2_ko_internal_test` (`prism_ko_test`)와 `MarkrAI/ko-jailbreak`는 평가·시각화·요약에서 제외(한국어 시험 데이터는 `CheezOne test_heldout` + `xxxjjhhh/korean_guardrail_test` 2종으로 확정).
   4. 글자 수 AUC는 (a) 길이 그대로 AUC와 (b) 길이만 쓴 결정나무(`DecisionTreeClassifier(max_depth=3)`) 5-fold 교차검증 AUC 두 가지로 보고하며, 이 값으로 학습을 자동 중단하지 않음.
   5. 평가 보고서에 언어별 길이 구간별(`<50`, `50–99`, `100–199`, `200–399`, `400+`) 오탐률(FPR) 표를 추가.
+
+### DEV-002 최종 동결 (2026-12-03, 이후 데이터·시험셋 변경 없음)
+- **사유 및 최종 변경 사항:**
+  1. **`korean_guardrail_test` 중복 정리:** 사전 점검에서 동일·유사 템플릿 중복(`id=348 == id=248` 등)이 확인되어, 정규화 완전 일치 + 글자 단위 TF-IDF(`char_wb`, 2–4 gram) 코사인 ≥ 0.90을 `complete linkage (t=0.10)`로 군집화하고 군집당 1건만 시드 42로 추출(라벨 충돌 군집 제외, 라벨 수정 금지).
+  2. **한국어 공격 8개 길이 구간 맞춤 추출:** 사전 점검에서 한국어 학습 풀의 결정나무 길이 CV AUC가 `0.7643`으로 나타나 비선형 길이 구간 편향을 완화하기 위해, `CheezOne` 공격 890건을 고정한 채 나머지 `prismdata INJECTION` 1,559건을 8개 길이 구간(`<=30`, `31-60`, `61-100`, `101-150`, `151-200`, `201-250`, `251-350`, `351+`)에서 한국어 정상 구간 비율에 최대한 맞춰 추출(부족 구간은 가용 전량 사용 후 잔여분은 타 구간 보충).
+  3. **최종 V2 시험셋 확정 (4종, 학습·튜닝·임계값 절대 미사용):** 영어 `Qualifire` 대표셋, 영어 `NotInject`, 영어 내부(`deepset Test + safeguard test`), 한국어 `korean_guardrail_test` 대표셋(`CheezOne test_heldout`·`prism_ko_test`·`ko-jailbreak` 제외).
+  4. **평가 항목 확장:** 모델별 Accuracy, Precision, Recall, F1, FPR, RMSE 및 95% 신뢰구간(10,000회 층화 부트스트랩), 8개 길이 구간별 FPR·Recall 표, V1 vs V2(`Qualifire`·`NotInject`) 나란히 비교표 산출. 이후 결과에 따른 추가 수정·재튜닝 금지.
