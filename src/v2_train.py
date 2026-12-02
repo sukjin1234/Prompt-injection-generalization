@@ -1,4 +1,4 @@
-"""V2 Step 3: Train 4 ML classifiers x 2 feature modes (full vs tfidf-only) on multi-source EN+KO data."""
+"""V2 (DEV-002) Step 3: Train 4 ML classifiers x 2 modes (primary: tfidf-only, comparison: full) with StratifiedGroupKFold and frozen tau_en/tau_ko."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from scipy.sparse import csr_matrix, hstack
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import StratifiedKFold
+from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC
 from xgboost import XGBClassifier
@@ -39,7 +39,7 @@ MODEL_V2.mkdir(parents=True, exist_ok=True)
 class BilingualFeaturePipeline:
     """Word(1,2) + Char_wb(2,5) TF-IDF (+ optional 6 bilingual meta features), fit strictly inside training fold."""
 
-    def __init__(self, use_meta: bool = True):
+    def __init__(self, use_meta: bool = False):
         self.use_meta = use_meta
         self.word_tfidf = TfidfVectorizer(
             ngram_range=(1, 2),
@@ -156,16 +156,17 @@ def build_v2_estimator(model_type: str, params: Dict[str, Any], xgb_device: str)
 def main() -> None:
     t0 = time.time()
     xgb_device = check_xgb_cuda_sparse()
-    print(f"[V2-TRAIN] XGBoost device={xgb_device}")
+    print(f"[V2-TRAIN] XGBoost device={xgb_device}", flush=True)
 
     pool = pd.read_parquet(PROC_V2 / "v2_train_pool_splits.parquet")
     train_df = pool[pool["split_role"] == "train_60"].reset_index(drop=True)
     calib_df = pool[pool["split_role"] == "calib_val_20"].reset_index(drop=True)
     thresh_df = pool[pool["split_role"] == "threshold_val_20"].reset_index(drop=True)
 
-    strat_key = train_df["source"].astype(str) + "__y" + train_df["label"].astype(str)
-    inner_cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
-    splits = list(inner_cv.split(train_df, strat_key))
+    # Inner 5-fold StratifiedGroupKFold grouped by near-dup cluster (Requirement #1)
+    strat_key = train_df["lang"].astype(str) + "__y" + train_df["label"].astype(str)
+    inner_cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=SEED)
+    splits = list(inner_cv.split(train_df, strat_key, train_df["dup_group"]))
 
     y_train_all = train_df["label"].to_numpy(dtype=int)
     y_calib = calib_df["label"].to_numpy(dtype=int)
@@ -173,11 +174,21 @@ def main() -> None:
     en_thresh_mask = (thresh_df["lang"] == "en").to_numpy()
     ko_thresh_mask = (thresh_df["lang"] == "ko").to_numpy()
 
-    all_results: Dict[str, Any] = {"xgb_device": xgb_device, "models": {}}
-    frozen_thresholds: Dict[str, Any] = {"thresholds": {}, "calibrators": {}}
+    all_results: Dict[str, Any] = {
+        "primary_model": "V2_LR_tfidf",
+        "primary_thresholds": "tau_en / tau_ko (language-specific FPR <= 1.0% on Threshold-Val)",
+        "xgb_device": xgb_device,
+        "models": {},
+    }
+    frozen_thresholds: Dict[str, Any] = {
+        "primary_model": "V2_LR_tfidf",
+        "thresholds": {},
+        "calibrators": {},
+    }
 
-    for mode_name, use_meta in [("full", True), ("tfidf", False)]:
-        print(f"\n[FEATURE-CACHE] Precomputing leak-free 5-fold matrices for mode={mode_name} ...")
+    # Primary mode: tfidf-only FIRST; Comparison mode: full (with bilingual trigger+meta features)
+    for mode_name, use_meta in [("tfidf", False), ("full", True)]:
+        print(f"\n[FEATURE-CACHE] Precomputing leak-free 5-fold SGKF matrices for mode={mode_name} ...", flush=True)
         t_fe = time.time()
         fold_mats: List[Tuple[csr_matrix, np.ndarray, csr_matrix, np.ndarray]] = []
         for tr_idx, va_idx in splits:
@@ -186,12 +197,11 @@ def main() -> None:
             X_va_f = p_fold.transform(train_df["text"].iloc[va_idx])
             fold_mats.append((X_tr_f, y_train_all[tr_idx], X_va_f, y_train_all[va_idx]))
 
-        # Full train(60%) pipeline + calib & thresh transforms
         final_pipe = BilingualFeaturePipeline(use_meta=use_meta)
         X_full_tr = final_pipe.fit_transform(train_df["text"])
         X_calib = final_pipe.transform(calib_df["text"])
         X_thresh = final_pipe.transform(thresh_df["text"])
-        print(f"  -> Done in {time.time() - t_fe:.1f}s (X_full_tr shape={X_full_tr.shape})")
+        print(f"  -> Done in {time.time() - t_fe:.1f}s (X_full_tr shape={X_full_tr.shape})", flush=True)
 
         for mtype in ["LR", "LinearSVC", "RF", "XGB"]:
             name = f"V2_{mtype}_{mode_name}"
@@ -214,21 +224,20 @@ def main() -> None:
                     best_score = mean_ap
                     best_params = params
 
-            # Retrain on full Train(60%)
             final_model = build_v2_estimator(mtype, best_params, xgb_device)
             final_model.fit(X_full_tr, y_train_all)
 
-            # Fit calibrators on Calib-Val
+            # Fit calibrators on Calib-Val (overall + language-specific reference)
             _, z_calib = raw_scores_and_z(final_model, mtype, X_calib)
             platt_p = fit_platt_calibrator(z_calib, y_calib)
             temp_p = fit_temperature_calibrator(z_calib, y_calib)
             iso_cal = fit_isotonic_calibrator(z_calib, y_calib)
 
-            # Freeze thresholds on Threshold-Val (overall, EN-only, KO-only)
+            # Freeze primary language-specific thresholds tau_en & tau_ko on Threshold-Val (FPR <= 1.0%)
             s_thresh, _ = raw_scores_and_z(final_model, mtype, X_thresh)
-            tau_all = select_threshold(s_thresh, y_thresh)
             tau_en = select_threshold(s_thresh[en_thresh_mask], y_thresh[en_thresh_mask])
             tau_ko = select_threshold(s_thresh[ko_thresh_mask], y_thresh[ko_thresh_mask])
+            tau_all = select_threshold(s_thresh, y_thresh)
 
             artifact = {
                 "name": name,
@@ -240,13 +249,14 @@ def main() -> None:
                 "platt": platt_p,
                 "temperature": temp_p,
                 "isotonic": iso_cal,
-                "tau": tau_all,
                 "tau_en": tau_en,
                 "tau_ko": tau_ko,
+                "tau_all": tau_all,
             }
             joblib.dump(artifact, MODEL_V2 / f"{name}.joblib")
 
             all_results["models"][name] = {
+                "is_primary": name == "V2_LR_tfidf",
                 "model_type": mtype,
                 "feature_mode": mode_name,
                 "best_params": best_params,
@@ -255,19 +265,21 @@ def main() -> None:
                 "train_seconds": round(time.time() - tm, 1),
                 "platt": platt_p,
                 "temperature": temp_p,
-                "tau": tau_all,
                 "tau_en": tau_en,
                 "tau_ko": tau_ko,
+                "tau_all": tau_all,
                 "cv_records": cv_records,
             }
-            frozen_thresholds["thresholds"][name] = {"tau": tau_all, "tau_en": tau_en, "tau_ko": tau_ko}
+            frozen_thresholds["thresholds"][name] = {"tau_en": tau_en, "tau_ko": tau_ko, "tau_all": tau_all}
             frozen_thresholds["calibrators"][name] = {"platt": platt_p, "temperature": temp_p}
 
-            t_s = "+inf" if tau_all["is_inf"] else f"{tau_all['tau']:.5f}"
+            ten_s = "+inf" if tau_en["is_inf"] else f"{tau_en['tau']:.5f}"
+            tko_s = "+inf" if tau_ko["is_inf"] else f"{tau_ko['tau']:.5f}"
             print(
                 f"[TRAIN] {name:18s} | CV AP={best_score:.4f} | params={best_params} | "
-                f"tau={t_s} (TPR={tau_all['val_tpr']:.3f}, FPR={tau_all['val_fpr']:.4f}) | "
-                f"tau_en_TPR={tau_en['val_tpr']:.3f}, tau_ko_TPR={tau_ko['val_tpr']:.3f} | {time.time()-tm:.1f}s"
+                f"tau_en={ten_s} (TPR={tau_en['val_tpr']:.3f}, FPR={tau_en['val_fpr']:.4f}) | "
+                f"tau_ko={tko_s} (TPR={tau_ko['val_tpr']:.3f}, FPR={tau_ko['val_fpr']:.4f}) | {time.time()-tm:.1f}s",
+                flush=True,
             )
 
     (OUT_V2 / "v2_frozen_thresholds.json").write_text(
@@ -278,24 +290,29 @@ def main() -> None:
     )
 
     md = [
-        "# V2 한·영 다출처 모델 학습, 보정 및 임계값 고정 결과",
+        "# V2 (DEV-002) 한·영 다출처 모델 학습, 보정 및 `tau_en`/`tau_ko` 고정 결과",
         "",
+        f"- **기준 모델:** `V2_LR_tfidf` (Word+Char_wb TF-IDF 단독, 언어별 임계값 `tau_en` / `tau_ko` 적용)",
+        f"- **비교 모델:** `*_full` (한·영 트리거·길이 메타 피처 6종 포함) 및 `LinearSVC`·`RF`·`XGB`",
+        f"- **분할 및 CV:** 코사인 ≥ 0.90 근사 중복 군집(`dup_group`) 기반 `StratifiedGroupKFold` 60/20/20 + 내부 5-fold CV",
         f"- 총 소요 시간: **{time.time() - t0:.1f}초** (XGBoost device: `{xgb_device}`)",
         "",
-        "| 모델 | 피처 수 | CV AP<sub>π=0.5</sub> | 최적 파라미터 | 고정 τ (통합) | Val TPR / FPR | τ<sub>en</sub> TPR | τ<sub>ko</sub> TPR | Platt (a, b) | Temp T |",
-        "|---|---:|---:|---|---:|---|---:|---:|---|---:|",
+        "| 모델 | 역할 | 피처 수 | CV AP<sub>π=0.5</sub> | 최적 파라미터 | `tau_en` (Val TPR/FPR) | `tau_ko` (Val TPR/FPR) | Platt (a, b) | Temp T |",
+        "|---|---|---:|---:|---|---|---|---|---:|",
     ]
     for name, r in all_results["models"].items():
-        t_s = "+∞" if r["tau"]["is_inf"] else f"{r['tau']['tau']:.5f}"
+        role = "**기준**" if r["is_primary"] else "비교"
+        ten = "+∞" if r["tau_en"]["is_inf"] else f"{r['tau_en']['tau']:.4f}"
+        tko = "+∞" if r["tau_ko"]["is_inf"] else f"{r['tau_ko']['tau']:.4f}"
         p = r["platt"]
         md.append(
-            f"| `{name}` | {r['n_features']:,} | {r['best_cv_ap_pi05']:.4f} | `{r['best_params']}` | "
-            f"{t_s} | {r['tau']['val_tpr']:.3f} / {r['tau']['val_fpr']:.4f} | "
-            f"{r['tau_en']['val_tpr']:.3f} | {r['tau_ko']['val_tpr']:.3f} | "
+            f"| `{name}` | {role} | {r['n_features']:,} | {r['best_cv_ap_pi05']:.4f} | `{r['best_params']}` | "
+            f"{ten} ({r['tau_en']['val_tpr']:.3f}/{r['tau_en']['val_fpr']:.4f}) | "
+            f"{tko} ({r['tau_ko']['val_tpr']:.3f}/{r['tau_ko']['val_fpr']:.4f}) | "
             f"a={p['a']:.3f}, b={p['b']:.3f} | {r['temperature']['T']:.3f} |"
         )
     (OUT_V2 / "v2_training_summary.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-    print(f"\n[DONE] V2 training finished in {time.time() - t0:.1f}s")
+    print(f"\n[DONE] V2 training finished in {time.time() - t0:.1f}s", flush=True)
 
 
 if __name__ == "__main__":
