@@ -81,10 +81,10 @@ def main() -> None:
     targets = [
         ("xTRam1/safe-guard-prompt-injection", "safeguard"),
         ("prismdata/guardrail-ko-11class-dataset", "prism_ko"),
-        ("MarkrAI/ko-jailbreak", "markr_ko_jb"),
         ("CheezOne/prompt-injection-jailbreak-chinese-japanese-korean-english", "cheezone"),
         ("CarrotAI/ko-instruction-dataset", "carrot_ko"),
         ("nlpai-lab/kullm-v2", "kullm_v2"),
+        ("xxxjjhhh/korean_guardrail_test", "korean_guardrail_test"),
     ]
 
     results: List[Dict[str, Any]] = []

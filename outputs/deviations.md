@@ -36,3 +36,11 @@
   5. **기준 모델 및 임계값:** 순수 텍스트(`Word + Char_wb TF-IDF`) 기반 `V2_LR_tfidf`를 기준 모델로 두고, `Threshold-Val`에서 언어별 `tau_en` / `tau_ko` (FPR ≤ 1.0%)를 사전 고정. 트리거·메타 포함 모델(`*_full`)은 비교용.
   6. **시험 데이터 (학습·튜닝·임계값 선택 절대 미사용):** 영어 `Qualifire`, `PIDS-Bench`, `NotInject`, `Q2` 97쌍, `deepset Test + xTRam1 test`; 한국어 `CheezOne test_heldout (ko)` (제작자 동일 한계 명시), `MarkrAI/ko-jailbreak template`.
   7. **라이선스 투명 표기:** `prismdata` (GPL-3.0), `xTRam1` (라이선스 미표기), `CheezOne` (CC BY 4.0), `CarrotAI`·`kullm-v2` (Apache-2.0).
+
+### DEV-002 추가 개정 (2026-12-03, 학습 전 수정)
+- **사유 및 추가 변경 사항:**
+  1. `cheezone_train_ko` 내 중국어 한자(`[\u4e00-\u9fff]`) 포함 문장을 제거하고, 부족한 공격은 `prismdata INJECTION`, 부족한 정상은 `CarrotAI` / `kullm-v2`로 채워 중복 제거 후 한·영 정상/공격 건수를 다시 1:1로 맞춤.
+  2. 외부 한국어 시험 데이터로 `xxxjjhhh/korean_guardrail_test` (647건: 정상 295 / 공격 352)를 추가(학습·튜닝·임계값 절대 미사용, 학습 후보와 코사인 ≥ 0.90 중복 시 학습 쪽에서 제거).
+  3. `v2_ko_internal_test` (`prism_ko_test`)와 `MarkrAI/ko-jailbreak`는 평가·시각화·요약에서 제외(한국어 시험 데이터는 `CheezOne test_heldout` + `xxxjjhhh/korean_guardrail_test` 2종으로 확정).
+  4. 글자 수 AUC는 (a) 길이 그대로 AUC와 (b) 길이만 쓴 결정나무(`DecisionTreeClassifier(max_depth=3)`) 5-fold 교차검증 AUC 두 가지로 보고하며, 이 값으로 학습을 자동 중단하지 않음.
+  5. 평가 보고서에 언어별 길이 구간별(`<50`, `50–99`, `100–199`, `200–399`, `400+`) 오탐률(FPR) 표를 추가.

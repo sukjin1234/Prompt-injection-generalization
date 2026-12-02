@@ -1,4 +1,4 @@
-"""V2 (DEV-002) Step 5: Generate 3 publication-quality V1 vs V2 comparison figures on updated test sets."""
+"""V2 (DEV-002 rev2) Step 5: Generate 3 publication-quality figures (Qualifire, CheezOne KO, korean_guardrail_test; excluding prism_ko_test & ko-jailbreak)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ plt.rcParams.update(
         "font.size": 10,
         "axes.titlesize": 11.5,
         "axes.labelsize": 10.5,
-        "legend.fontsize": 8.6,
+        "legend.fontsize": 8.5,
         "axes.spines.top": False,
         "axes.spines.right": False,
         "figure.dpi": 150,
@@ -30,7 +30,6 @@ plt.rcParams.update(
 def plot_fig1_v1_vs_v2(v1: dict, v2: dict) -> None:
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14.4, 5.4))
 
-    # (A) Qualifire External AP(pi=0.5): V1_post vs V2_tfidf (Primary) vs V2_full (Comparison)
     clfs = ["LR", "LinearSVC", "RF", "XGB"]
     v1_ap = [v1["H1"]["models"][f"{c}_post"]["ap_ext_pi05"] for c in clfs]
     v2_tfidf_ap = [v2["models"][f"V2_{c}_tfidf"]["qualifire"]["ap_pi05"] for c in clfs]
@@ -39,8 +38,8 @@ def plot_fig1_v1_vs_v2(v1: dict, v2: dict) -> None:
     x = np.arange(len(clfs))
     w = 0.25
     b1 = ax1.bar(x - w, v1_ap, width=w, color="#8C96C6", label="V1 Single-Source EN (66 attacks)")
-    b2 = ax1.bar(x, v2_tfidf_ap, width=w, color="#1B9E77", label="V2 TF-IDF Only (Primary, 2,939 attacks)")
-    b3 = ax1.bar(x + w, v2_full_ap, width=w, color="#2B5C8F", label="V2 Full w/ Triggers+Meta (Comparison)")
+    b2 = ax1.bar(x, v2_tfidf_ap, width=w, color="#1B9E77", label="V2 TF-IDF Only (Primary)")
+    b3 = ax1.bar(x + w, v2_full_ap, width=w, color="#2B5C8F", label="V2 Full w/ Triggers+Meta")
 
     for bars in [b1, b2, b3]:
         for bar in bars:
@@ -51,24 +50,24 @@ def plot_fig1_v1_vs_v2(v1: dict, v2: dict) -> None:
     ax1.set_xticklabels(clfs)
     ax1.set_ylim(0, 1.08)
     ax1.set_ylabel(r"Qualifire External $\mathrm{AP}_{\pi=0.5}$")
-    ax1.set_title("(A) External Generalization: V1 vs. V2 (DEV-002)")
+    ax1.set_title("(A) EN External Generalization: V1 vs. V2")
     ax1.grid(axis="y", linestyle="--", alpha=0.35)
     ax1.legend(loc="lower right", frameon=True)
 
-    # (B) Operating TPR/FPR on Qualifire (tau_en) + CheezOne KO heldout & MarkrAI KO jailbreak (tau_ko)
+    # (B) Operating TPR/FPR on Qualifire (tau_en) & KO korean_guardrail_test (tau_ko)
     labels = ["V1 LR_post", "V2 LR_tfidf\n(Primary)", "V2 LR_full", "V2 RF_tfidf", "V2 XGB_tfidf"]
     mkeys = ["V2_LR_tfidf", "V2_LR_full", "V2_RF_tfidf", "V2_XGB_tfidf"]
     q_tpr = [v1["H3b"]["models"]["LR_post"]["qualifire_tau"]["tpr"] * 100] + [v2["models"][m]["h3b_qual_tau_en"]["tpr"] * 100 for m in mkeys]
     q_fpr = [v1["H3b"]["models"]["LR_post"]["qualifire_tau"]["fpr"] * 100] + [v2["models"][m]["h3b_qual_tau_en"]["fpr"] * 100 for m in mkeys]
-    cz_tpr = [np.nan] + [v2["models"][m]["h3b_ko_cz_tau_ko"]["tpr"] * 100 for m in mkeys]
-    mk_tpr = [np.nan] + [v2["models"][m]["ko_markr_jailbreak"]["tpr"] * 100 for m in mkeys]
+    kg_tpr = [0.0] + [v2["models"][m]["h3b_ko_kgt_tau_ko"]["tpr"] * 100 for m in mkeys]
+    kg_fpr = [0.0] + [v2["models"][m]["h3b_ko_kgt_tau_ko"]["fpr"] * 100 for m in mkeys]
 
     x2 = np.arange(len(labels))
     w2 = 0.2
     r1 = ax2.bar(x2 - 1.5 * w2, q_tpr, width=w2, color="#2B5C8F", label="Qualifire TPR (τ_en)")
     r2 = ax2.bar(x2 - 0.5 * w2, q_fpr, width=w2, color="#D73027", label="Qualifire FPR (τ_en)")
-    r3 = ax2.bar(x2 + 0.5 * w2, [0 if np.isnan(v) else v for v in cz_tpr], width=w2, color="#1B9E77", label="CheezOne KO TPR (τ_ko)")
-    r4 = ax2.bar(x2 + 1.5 * w2, [0 if np.isnan(v) else v for v in mk_tpr], width=w2, color="#E6AB02", label="MarkrAI KO JB TPR (τ_ko)")
+    r3 = ax2.bar(x2 + 0.5 * w2, kg_tpr, width=w2, color="#1B9E77", label="KO Guardrail TPR (τ_ko)")
+    r4 = ax2.bar(x2 + 1.5 * w2, kg_fpr, width=w2, color="#E6AB02", label="KO Guardrail FPR (τ_ko)")
     ax2.axhline(1.0, color="#D73027", linestyle=":", linewidth=1.0)
 
     for bar in list(r1) + list(r2):
@@ -83,11 +82,11 @@ def plot_fig1_v1_vs_v2(v1: dict, v2: dict) -> None:
     ax2.set_xticklabels(labels, fontsize=8.8)
     ax2.set_ylim(0, 114)
     ax2.set_ylabel("Rate (%) at Frozen Language-Specific Thresholds")
-    ax2.set_title("(B) Operating Performance: EN External & KO Test Sets")
+    ax2.set_title("(B) Operating TPR/FPR: EN Qualifire & KO Guardrail Test")
     ax2.grid(axis="y", linestyle="--", alpha=0.35)
     ax2.legend(loc="upper right", ncol=2, frameon=True, fontsize=7.6)
 
-    fig.suptitle("V2 Figure 1. Balanced Bilingual Multi-Source Expansion (DEV-002) vs. V1 Baseline", fontsize=12.8, fontweight="bold", y=0.98)
+    fig.suptitle("V2 Figure 1. Balanced Bilingual Multi-Source Expansion (DEV-002) vs. V1", fontsize=12.8, fontweight="bold", y=0.98)
     plt.tight_layout(rect=[0, 0, 1, 0.94])
     fig.savefig(OUT_V2 / "fig_v2_1_v1_vs_v2_generalization.png", dpi=300)
     plt.close(fig)
@@ -142,7 +141,7 @@ def plot_fig2_overdefense(v1: dict, v2: dict) -> None:
     ax2.set_title("(B) Q2 Counterfactual Over-Defense: V1 vs. V2 (τ_en)")
     ax2.grid(axis="y", linestyle="--", alpha=0.35)
 
-    fig.suptitle("V2 Figure 2. Trigger-Word Over-Defense After Multi-Source Expansion (DEV-002)", fontsize=12.8, fontweight="bold", y=0.98)
+    fig.suptitle("V2 Figure 2. Trigger-Word Over-Defense (DEV-002)", fontsize=12.8, fontweight="bold", y=0.98)
     plt.tight_layout(rect=[0, 0, 1, 0.94])
     fig.savefig(OUT_V2 / "fig_v2_2_overdefense_comparison.png", dpi=300)
     plt.close(fig)
@@ -151,26 +150,30 @@ def plot_fig2_overdefense(v1: dict, v2: dict) -> None:
 def plot_fig3_calib_precision(v1: dict, v2: dict) -> None:
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.8, 5.2))
 
-    cal = v2["models"]["V2_LR_tfidf"]["qualifire"]["calibration"]
-    ax1.plot([0, 1], [0, 1], "k:", linewidth=1.2, label="Perfect Calibration")
-    for key, lbl, col, fmt in [
-        ("raw", "Raw", "#555555", "o--"),
-        ("platt", "Platt", "#B2182B", "s-"),
-        ("temperature", "Temperature", "#2B5C8F", "^-."),
-        ("isotonic", "Isotonic", "#1B9E77", "d:"),
+    # (A) FPR across text-length bins for V2_LR_tfidf vs V2_LR_full (EN Qualifire & KO Guardrail)
+    bins = ["<50", "50-99", "100-199", "200-399", "400+"]
+    x = np.arange(len(bins))
+    for mname, ds_key, lbl, col, fmt in [
+        ("V2_LR_tfidf", "en_qualifire", "EN Qualifire (LR_tfidf)", "#1B9E77", "o-"),
+        ("V2_LR_full", "en_qualifire", "EN Qualifire (LR_full)", "#2B5C8F", "s--"),
+        ("V2_LR_tfidf", "ko_guardrail_test", "KO Guardrail (LR_tfidf)", "#D95F02", "^-"),
+        ("V2_LR_full", "ko_guardrail_test", "KO Guardrail (LR_full)", "#B2182B", "d--"),
     ]:
-        bins = cal[key]["reliability_bins"]
-        xs = [b["mean_pred"] for b in bins if b["count"] > 0]
-        ys = [b["frac_pos"] for b in bins if b["count"] > 0]
-        ax1.plot(xs, ys, fmt, color=col, linewidth=1.8, markersize=5.2, label=f"{lbl} (Brier={cal[key]['brier']:.3f})")
-    ax1.set_xlim(-0.02, 1.02)
-    ax1.set_ylim(-0.02, 1.05)
-    ax1.set_xlabel("Mean Predicted Probability")
-    ax1.set_ylabel("Observed Positive Fraction")
-    ax1.set_title("(A) Primary V2_LR_tfidf Calibration on Qualifire")
+        vals = [
+            np.nan if v2["models"][mname]["fpr_by_length"][ds_key][b]["fpr"] is None
+            else v2["models"][mname]["fpr_by_length"][ds_key][b]["fpr"] * 100
+            for b in bins
+        ]
+        ax1.plot(x, vals, fmt, color=col, linewidth=1.9, markersize=6, label=lbl)
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(bins)
+    ax1.set_xlabel("Text Length Bin (Characters)")
+    ax1.set_ylabel("False Positive Rate (%)")
+    ax1.set_title("(A) FPR by Text Length Bin (EN & KO External Tests)")
     ax1.grid(True, linestyle="--", alpha=0.35)
-    ax1.legend(loc="upper left", frameon=True, fontsize=8.3)
+    ax1.legend(loc="upper left", frameon=True, fontsize=8.2)
 
+    # (B) Imbalanced Precision curves: V1 vs V2
     pis = np.logspace(-4, np.log10(0.5), 400)
 
     def prec_curve(tpr, fpr):
@@ -180,13 +183,13 @@ def plot_fig3_calib_precision(v1: dict, v2: dict) -> None:
     q_v1 = v1["H3b"]["models"]["LR_post"]["qualifire_tau"]
     q_lr_t = v2["models"]["V2_LR_tfidf"]["h3b_qual_tau_en"]
     q_lr_f = v2["models"]["V2_LR_full"]["h3b_qual_tau_en"]
-    q_xgb_t = v2["models"]["V2_XGB_tfidf"]["h3b_qual_tau_en"]
+    kg_lr_t = v2["models"]["V2_LR_tfidf"]["h3b_ko_kgt_tau_ko"]
 
     ax2.plot(pis, prec_curve(0.80, 0.01), color="#1B9E77", linestyle=":", linewidth=2.2, label="Target Boundary (TPR=80%, FPR=1%)")
-    ax2.plot(pis, prec_curve(q_v1["tpr"], q_v1["fpr"]), color="#B2182B", linestyle="--", linewidth=1.8, label=f"V1 LR_post (TPR={q_v1['tpr']*100:.0f}%, FPR={q_v1['fpr']*100:.1f}%)")
-    ax2.plot(pis, prec_curve(q_lr_t["tpr"], q_lr_t["fpr"]), color="#2B5C8F", linewidth=2.3, label=f"V2 LR_tfidf Primary (TPR={q_lr_t['tpr']*100:.0f}%, FPR={q_lr_t['fpr']*100:.1f}%)")
-    ax2.plot(pis, prec_curve(q_lr_f["tpr"], q_lr_f["fpr"]), color="#7570B3", linewidth=1.8, label=f"V2 LR_full (TPR={q_lr_f['tpr']*100:.0f}%, FPR={q_lr_f['fpr']*100:.1f}%)")
-    ax2.plot(pis, prec_curve(q_xgb_t["tpr"], q_xgb_t["fpr"]), color="#E6AB02", linestyle="-.", linewidth=1.8, label=f"V2 XGB_tfidf (TPR={q_xgb_t['tpr']*100:.0f}%, FPR={q_xgb_t['fpr']*100:.1f}%)")
+    ax2.plot(pis, prec_curve(q_v1["tpr"], q_v1["fpr"]), color="#B2182B", linestyle="--", linewidth=1.8, label=f"V1 LR_post Qual (TPR={q_v1['tpr']*100:.0f}%, FPR={q_v1['fpr']*100:.1f}%)")
+    ax2.plot(pis, prec_curve(q_lr_t["tpr"], q_lr_t["fpr"]), color="#2B5C8F", linewidth=2.3, label=f"V2 LR_tfidf Qual (TPR={q_lr_t['tpr']*100:.0f}%, FPR={q_lr_t['fpr']*100:.1f}%)")
+    ax2.plot(pis, prec_curve(q_lr_f["tpr"], q_lr_f["fpr"]), color="#7570B3", linewidth=1.7, label=f"V2 LR_full Qual (TPR={q_lr_f['tpr']*100:.0f}%, FPR={q_lr_f['fpr']*100:.1f}%)")
+    ax2.plot(pis, prec_curve(kg_lr_t["tpr"], kg_lr_t["fpr"]), color="#D95F02", linestyle="-.", linewidth=2.0, label=f"V2 LR_tfidf KO_KGT (TPR={kg_lr_t['tpr']*100:.0f}%, FPR={kg_lr_t['fpr']*100:.1f}%)")
 
     ax2.set_xscale("log")
     ax2.set_xlim(1e-4, 0.6)
@@ -195,11 +198,11 @@ def plot_fig3_calib_precision(v1: dict, v2: dict) -> None:
     ax2.set_xticklabels(["0.01%", "0.1%", "1%", "10%", "50%"])
     ax2.set_xlabel(r"Attack Prevalence $\pi$ (Log Scale)")
     ax2.set_ylabel(r"Expected Precision $\mathrm{Prec}(\pi)$ (%)")
-    ax2.set_title("(B) Expected Precision Under Imbalance: V1 vs. V2 (τ_en)")
+    ax2.set_title("(B) Expected Precision Under Imbalance (EN & KO)")
     ax2.grid(True, which="both", linestyle="--", alpha=0.3)
-    ax2.legend(loc="upper left", frameon=True, fontsize=8.0)
+    ax2.legend(loc="upper left", frameon=True, fontsize=7.8)
 
-    fig.suptitle("V2 Figure 3. External Calibration & Imbalanced Precision (DEV-002)", fontsize=12.8, fontweight="bold", y=0.98)
+    fig.suptitle("V2 Figure 3. Length-Bin FPR & Imbalanced Precision (DEV-002)", fontsize=12.8, fontweight="bold", y=0.98)
     plt.tight_layout(rect=[0, 0, 1, 0.94])
     fig.savefig(OUT_V2 / "fig_v2_3_calibration_and_precision.png", dpi=300)
     plt.close(fig)
@@ -211,7 +214,7 @@ def main() -> None:
     plot_fig1_v1_vs_v2(v1, v2)
     plot_fig2_overdefense(v1, v2)
     plot_fig3_calib_precision(v1, v2)
-    print("[DONE] Generated 3 V2 (DEV-002) comparison figures in outputs/v2/")
+    print("[DONE] Generated 3 V2 (DEV-002 rev2) figures in outputs/v2/")
 
 
 if __name__ == "__main__":
