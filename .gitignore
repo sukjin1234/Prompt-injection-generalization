@@ -6,9 +6,13 @@ __pycache__/
 
 # Raw & large binary data/model files (reproducible via src/)
 data/raw/
+data/raw_v2/
 data/processed/*.parquet
+data/processed_v2/*.parquet
 outputs/models/
 outputs/phase3_predictions/
+outputs/v2/models/
+outputs/v2/predictions/
 
 # OS / Editor / Office lock files
 .DS_Store
