@@ -15,3 +15,24 @@
 - **변경 전 규칙:** `alespalla/chatbot_instruction_prompts`를 시드 42로 셔플해 영어 필터와 중복 제거만 통과한 앞에서부터 100건을 Q2 원문 후보로 채택.
 - **변경 후 규칙:** 동일한 시드 42 셔플 순서대로 스캔하되, 영어 필터와 전 데이터셋 중복 제거(§4-8)에 더해 **① 독립형 정상 질의·지시 형식**(질문 또는 지시형 프롬프트)을 갖추고 **② 명백한 유해·폭력·혐오·불법·성적 내용이 없는 원문**만 후보로 채택하여 깨끗한 정상 원문 100건(10개 표현 × 10건)을 확보한 뒤, §7-4 블라인드 2인 검수를 수행함.
 - **영향 범위:** 학습 데이터, 고정 테스트셋, 외부 평가셋에는 전혀 영향이 없으며 Q2 원문 후보 100건의 품질과 표현별 균형만 보정됨.
+
+---
+
+## DEV-002: V2 다출처 한·영 확장 실험 데이터 구성 및 프로토콜 개정 (탐색적)
+
+- **기록 일시:** 2026-12-03
+- **시점 구분:** **Qualifire 결과 열람 후 (Post-modeling, 탐색적 확장 실험)**
+- **대상 범위:** V1 영어 소표본(공격 66건) 사전등록 분석을 유지한 채, 별도 디렉토리(`outputs/v2/`, 이전 초기 V2 시도는 `outputs/v2_old/`로 보존)에서 수행하는 다출처 한·영 확장 실험(V2)
+- **사유:**
+  1. V1 공격 학습 표본이 `deepset` 단일 출처 66건으로 과도하게 작아 모델 한계와 데이터 부족을 분리 검증할 필요가 있었음.
+  2. 초기 V2(`outputs/v2_old/`)에서 사용한 `prismdata SAFE`가 댓글·혼잣말 단문(평균 33자)이라 장문 번역 `INJECTION`(평균 200자)과 글자 수만으로 `AUC = 0.9827`로 분리되는 심각한 길이 지름길이 확인되었고, `jackhhao` 공격 527건은 외부셋 중복 제거 후 0건만 잔존했음.
+- **변경 후 V2 규칙 (탐색적):**
+  1. **제외 데이터:** `prismdata SAFE`, `prismdata` 혐오·욕설 9종, `MarkrAI/ko-jailbreak behavior`, `jackhhao/jailbreak-classification`, `prism_ko_test` 제외.
+  2. **학습 데이터 (중복 제거 후 한·영 정상/공격 건수 동일 균형):**
+     - 영어: `xTRam1/safe-guard-prompt-injection` (train) + `deepset` (train) + `Alpaca` 1,000건
+     - 한국어: `CheezOne` (`ko` train, `translate_*` 제외; CC BY 4.0) + `prismdata` (`INJECTION`만 사용; GPL-3.0) + `CarrotAI/ko-instruction-dataset` (`instruction` 열만 사용; Apache-2.0) + `nlpai-lab/kullm-v2` (`instruction` 열만 사용; Apache-2.0)
+  3. **길이 편향 게이트:** 합친 뒤 언어별 글자 수 단독 AUC를 검증하며 한국어 > 0.65이면 학습 중단 및 비율 재조정.
+  4. **군집 기반 분할:** 코사인 ≥ 0.90 근사 중복 군집(`dup_group`)으로 60/20/20 분할과 내부 5-fold CV 모두 `StratifiedGroupKFold` 적용.
+  5. **기준 모델 및 임계값:** 순수 텍스트(`Word + Char_wb TF-IDF`) 기반 `V2_LR_tfidf`를 기준 모델로 두고, `Threshold-Val`에서 언어별 `tau_en` / `tau_ko` (FPR ≤ 1.0%)를 사전 고정. 트리거·메타 포함 모델(`*_full`)은 비교용.
+  6. **시험 데이터 (학습·튜닝·임계값 선택 절대 미사용):** 영어 `Qualifire`, `PIDS-Bench`, `NotInject`, `Q2` 97쌍, `deepset Test + xTRam1 test`; 한국어 `CheezOne test_heldout (ko)` (제작자 동일 한계 명시), `MarkrAI/ko-jailbreak template`.
+  7. **라이선스 투명 표기:** `prismdata` (GPL-3.0), `xTRam1` (라이선스 미표기), `CheezOne` (CC BY 4.0), `CarrotAI`·`kullm-v2` (Apache-2.0).

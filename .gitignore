@@ -13,6 +13,8 @@ outputs/models/
 outputs/phase3_predictions/
 outputs/v2/models/
 outputs/v2/predictions/
+outputs/v2_old/models/
+outputs/v2_old/predictions/
 
 # OS / Editor / Office lock files
 .DS_Store
