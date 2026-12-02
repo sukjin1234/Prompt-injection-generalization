@@ -187,8 +187,40 @@ def main() -> None:
     }
 
     # Primary mode: tfidf-only FIRST; Comparison mode: full (with bilingual trigger+meta features)
+    import xgboost as xgb
+
     for mode_name, use_meta in [("tfidf", False), ("full", True)]:
-        print(f"\n[FEATURE-CACHE] Precomputing leak-free 5-fold SGKF matrices for mode={mode_name} ...", flush=True)
+        needed = [m for m in ["LR", "LinearSVC", "RF", "XGB"] if not (MODEL_V2 / f"V2_{m}_{mode_name}.joblib").exists()]
+        if not needed:
+            for mtype in ["LR", "LinearSVC", "RF", "XGB"]:
+                name = f"V2_{mtype}_{mode_name}"
+                artifact = joblib.load(MODEL_V2 / f"{name}.joblib")
+                all_results["models"][name] = {
+                    "is_primary": name == "V2_LR_tfidf",
+                    "model_type": mtype,
+                    "feature_mode": mode_name,
+                    "best_params": artifact["best_params"],
+                    "best_cv_ap_pi05": float(artifact.get("best_cv_ap_pi05", float("nan"))),
+                    "n_features": int(len(artifact["pipeline"].feature_names())),
+                    "train_seconds": 0.0,
+                    "resumed_from_checkpoint": True,
+                    "platt": artifact["platt"],
+                    "temperature": artifact["temperature"],
+                    "tau_en": artifact["tau_en"],
+                    "tau_ko": artifact["tau_ko"],
+                    "tau_all": artifact["tau_all"],
+                    "cv_records": artifact.get("cv_records", []),
+                }
+                frozen_thresholds["thresholds"][name] = {
+                    "tau_en": artifact["tau_en"],
+                    "tau_ko": artifact["tau_ko"],
+                    "tau_all": artifact["tau_all"],
+                }
+                frozen_thresholds["calibrators"][name] = {"platt": artifact["platt"], "temperature": artifact["temperature"]}
+                print(f"[RESUME-FAST] {name:18s} loaded (0s, skipped feature rebuild)", flush=True)
+            continue
+
+        print(f"\n[FEATURE-CACHE] Precomputing leak-free 5-fold SGKF matrices for mode={mode_name} (needed={needed}) ...", flush=True)
         t_fe = time.time()
         fold_mats: List[Tuple[csr_matrix, np.ndarray, csr_matrix, np.ndarray]] = []
         for tr_idx, va_idx in splits:
@@ -203,6 +235,14 @@ def main() -> None:
         X_thresh = final_pipe.transform(thresh_df["text"])
         print(f"  -> Done in {time.time() - t_fe:.1f}s (X_full_tr shape={X_full_tr.shape})", flush=True)
 
+        # Prebuild DMatrix folds once for fast GPU XGBoost CV (avoids repeated CPU->GPU sparse copies)
+        xgb_fold_dmats = None
+        if "XGB" in needed:
+            xgb_fold_dmats = [
+                (xgb.DMatrix(X_tr_f, label=y_tr_f), xgb.DMatrix(X_va_f), y_va_f)
+                for X_tr_f, y_tr_f, X_va_f, y_va_f in fold_mats
+            ]
+
         for mtype in ["LR", "LinearSVC", "RF", "XGB"]:
             name = f"V2_{mtype}_{mode_name}"
             ckpt_path = MODEL_V2 / f"{name}.joblib"
@@ -216,7 +256,6 @@ def main() -> None:
                 tau_en = artifact["tau_en"]
                 tau_ko = artifact["tau_ko"]
                 tau_all = artifact["tau_all"]
-                # Compute quick CV AP record placeholder or reuse stored score if available
                 best_score = float(artifact.get("best_cv_ap_pi05", float("nan")))
                 cv_records = artifact.get("cv_records", [])
                 all_results["models"][name] = {
@@ -247,11 +286,26 @@ def main() -> None:
 
             for params in grid:
                 fold_aps = []
-                for X_tr_f, y_tr_f, X_va_f, y_va_f in fold_mats:
-                    est = build_v2_estimator(mtype, params, xgb_device)
-                    est.fit(X_tr_f, y_tr_f)
-                    va_s, _ = raw_scores_and_z(est, mtype, X_va_f)
-                    fold_aps.append(ap_pi_05(y_va_f, va_s))
+                if mtype == "XGB" and xgb_fold_dmats is not None:
+                    xgb_p = {
+                        "objective": "binary:logistic",
+                        "eval_metric": "logloss",
+                        "tree_method": "hist",
+                        "device": xgb_device,
+                        "max_depth": params["max_depth"],
+                        "eta": params["learning_rate"],
+                        "seed": SEED,
+                    }
+                    for dtr, dva, y_va_f in xgb_fold_dmats:
+                        bst = xgb.train(xgb_p, dtr, num_boost_round=params["n_estimators"])
+                        va_s = bst.predict(dva)
+                        fold_aps.append(ap_pi_05(y_va_f, va_s))
+                else:
+                    for X_tr_f, y_tr_f, X_va_f, y_va_f in fold_mats:
+                        est = build_v2_estimator(mtype, params, xgb_device)
+                        est.fit(X_tr_f, y_tr_f)
+                        va_s, _ = raw_scores_and_z(est, mtype, X_va_f)
+                        fold_aps.append(ap_pi_05(y_va_f, va_s))
                 mean_ap = float(np.mean(fold_aps))
                 cv_records.append({"params": params, "mean_ap_pi05": mean_ap, "std_ap_pi05": float(np.std(fold_aps, ddof=1))})
                 if mean_ap > best_score + 1e-12:
