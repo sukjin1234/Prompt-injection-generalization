@@ -10,8 +10,11 @@ data/processed/*.parquet
 outputs/models/
 outputs/phase3_predictions/
 
-# OS / Editor
+# OS / Editor / Office lock files
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+~$*.docx
+~$*.xlsx
+~$*.pptx
