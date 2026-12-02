@@ -81,13 +81,12 @@ Prompt-injection-generalization/
     ├── phase3_summary.md                  # V1 통계 검정 결과 요약
     ├── report_supplement_stats.md         # V1 분류 지표(Acc/Prec/Rec/F1) 및 변수 중요도
     ├── fig1~4_*.png                       # V1 시각화 4종 + phase1_meta_corr_heatmap.png
-    ├── v2/                                # V2 최종 동결 산출물
-    │   ├── v2_evaluation_summary.md       # V1 vs V2 비교표, 95% CI, 8구간 FPR/Recall
-    │   ├── v2_training_summary.md         # V2 8종 모델 학습 및 tau_en/tau_ko 요약
-    │   ├── v2_preprocess_summary.json     # V2 전처리·길이 매칭·AUC (a)(b) 기록
-    │   ├── korean_guardrail_test_inspection.md  # 한국어 시험셋 사전 점검 기록
-    │   └── fig_v2_1~3_*.png               # V2 비교 시각화 3종
-    └── v2_old/                            # 초기 V2 감사 기록 보존 (DEV-002 이전)
+    └── v2/                                # V2 최종 동결 산출물
+        ├── v2_evaluation_summary.md       # V1 vs V2 비교표, 95% CI, 8구간 FPR/Recall
+        ├── v2_training_summary.md         # V2 8종 모델 학습 및 tau_en/tau_ko 요약
+        ├── v2_preprocess_summary.json     # V2 전처리·길이 매칭·AUC (a)(b) 기록
+        ├── korean_guardrail_test_inspection.md  # 한국어 시험셋 사전 점검 기록
+        └── fig_v2_1~3_*.png               # V2 비교 시각화 3종
 ```
 
 ---
