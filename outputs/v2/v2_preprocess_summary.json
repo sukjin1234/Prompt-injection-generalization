@@ -16,7 +16,13 @@
       }
     },
     "ko_train": {
-      "eval_overlaps": {
+      "eval_overlaps_total": {
+        "cheezone": 0,
+        "prism_inj": 0,
+        "carrot": 0,
+        "kullm": 0
+      },
+      "eval_overlaps_vs_korean_guardrail_test": {
         "cheezone": 0,
         "prism_inj": 0,
         "carrot": 0,
@@ -26,34 +32,78 @@
       "benign_0": 6719,
       "attack_1": 2449,
       "by_source_label": {
-        "carrot_ko_benign_y0": 3005,
-        "cheezone_train_ko_y0": 1538,
-        "cheezone_train_ko_y1": 1130,
-        "kullm_v2_benign_y0": 2176,
-        "prism_ko_injection_y1": 1319
+        "carrot_ko_benign_y0": 3221,
+        "cheezone_train_ko_y0": 1166,
+        "cheezone_train_ko_y1": 890,
+        "kullm_v2_benign_y0": 2332,
+        "prism_ko_injection_y1": 1559
       }
     }
   },
-  "balance": {},
-  "length_auc_check": {
-    "en_char_len_auc": 0.4563505696290651,
-    "ko_char_len_auc": 0.5492495790445979,
-    "en_median_len_benign_vs_attack": [
-      150.0,
-      100.0
-    ],
-    "ko_median_len_benign_vs_attack": [
-      141.0,
-      167.0
-    ],
-    "ko_gate_threshold": 0.65,
-    "passed_gate": true
+  "hanja_filter": {
+    "cheezone_train_ko_before": 2668,
+    "removed_hanja_total": 612,
+    "removed_hanja_benign": 372,
+    "removed_hanja_attack": 240,
+    "cheezone_train_ko_after": 2056,
+    "info_cheezone_test_heldout_hanja_rows": 268,
+    "info_korean_guardrail_test_hanja_rows": 0
+  },
+  "length_auc": {
+    "train_en": {
+      "n": 9168,
+      "benign_n": 6719,
+      "attack_n": 2449,
+      "median_len_benign": 150.0,
+      "median_len_attack": 100.0,
+      "mean_len_benign": 313.2780175621372,
+      "mean_len_attack": 353.8574928542262,
+      "auc_raw_length": 0.4563505696290651,
+      "auc_tree_cv_oof": 0.7952385837326437,
+      "auc_tree_cv_mean": 0.7971204061312561
+    },
+    "train_ko": {
+      "n": 9168,
+      "benign_n": 6719,
+      "attack_n": 2449,
+      "median_len_benign": 148.0,
+      "median_len_attack": 169.0,
+      "mean_len_benign": 288.32772734037803,
+      "mean_len_attack": 195.10453246222949,
+      "auc_raw_length": 0.5407657483689745,
+      "auc_tree_cv_oof": 0.7642892230251408,
+      "auc_tree_cv_mean": 0.764614362338983
+    },
+    "test_ko_cheezone": {
+      "n": 807,
+      "benign_n": 463,
+      "attack_n": 344,
+      "median_len_benign": 101.0,
+      "median_len_attack": 173.0,
+      "mean_len_benign": 216.01295896328293,
+      "mean_len_attack": 285.8924418604651,
+      "auc_raw_length": 0.6604487920036164,
+      "auc_tree_cv_oof": 0.6787037269576572,
+      "auc_tree_cv_mean": 0.6808916194076875
+    },
+    "test_ko_guardrail": {
+      "n": 647,
+      "benign_n": 295,
+      "attack_n": 352,
+      "median_len_benign": 27.0,
+      "median_len_attack": 37.0,
+      "mean_len_benign": 31.796610169491526,
+      "mean_len_attack": 47.91193181818182,
+      "auc_raw_length": 0.687731124807396,
+      "auc_tree_cv_oof": 0.7191689137134052,
+      "auc_tree_cv_mean": 0.7267077038502199
+    }
   },
   "groups": {
     "en_rows": 9168,
     "en_unique_groups": 9025,
     "ko_rows": 9168,
-    "ko_unique_groups": 8965
+    "ko_unique_groups": 8922
   },
   "splits": {
     "train_60": {
@@ -64,7 +114,7 @@
       "en_attack": 1469,
       "ko_benign": 4032,
       "ko_attack": 1470,
-      "unique_groups": 10793
+      "unique_groups": 10769
     },
     "calib_val_20": {
       "total": 3667,
@@ -74,7 +124,7 @@
       "en_attack": 490,
       "ko_benign": 1343,
       "ko_attack": 490,
-      "unique_groups": 3598
+      "unique_groups": 3589
     },
     "threshold_val_20": {
       "total": 3667,
@@ -84,28 +134,24 @@
       "en_attack": 490,
       "ko_benign": 1344,
       "ko_attack": 489,
-      "unique_groups": 3599
+      "unique_groups": 3589
     }
   },
   "eval_sets": {
     "en_same_source_test": {
       "total": 2124,
       "benign_0": 1436,
-      "attack_1": 688,
-      "by_source_label": {
-        "deepset_test_y0": 27,
-        "deepset_test_y1": 38,
-        "safeguard_test_y0": 1409,
-        "safeguard_test_y1": 650
-      }
+      "attack_1": 688
     },
     "ko_cheezone_test_heldout": {
       "total": 807,
       "benign_0": 463,
       "attack_1": 344
     },
-    "ko_markr_jailbreak_template": {
-      "total": 1138
+    "ko_guardrail_test": {
+      "total": 647,
+      "benign_0": 295,
+      "attack_1": 352
     }
   }
 }
